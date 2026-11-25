@@ -5,7 +5,7 @@ from core.services import new_code
 
 
 class Command(BaseCommand):
-    help = 'إنشاء فريق وأكود دخول: --count 200 أو --names names.txt (اسم في كل سطر). يطبع الأكود في ملف CSV'
+    help = 'إنشاء فرق وأكواد دخول: --count 200 أو --names names.txt (اسم في كل سطر). يطبع الأكواد في ملف CSV'
 
     def add_arguments(self, p):
         p.add_argument('--count', type=int, default=0)
@@ -29,4 +29,4 @@ class Command(BaseCommand):
             w = csv.writer(f)
             w.writerow(['team', 'code'])
             w.writerows(rows)
-        self.stdout.write('تم إنشاء %d فريق وحفظ الأكود في %s' % (len(rows), o['out']))
+        self.stdout.write('تم إنشاء %d فريق وحفظ الأكواد في %s' % (len(rows), o['out']))
