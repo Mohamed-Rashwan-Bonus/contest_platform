@@ -88,7 +88,7 @@ $('#t-make2').onclick = () => mk({ names: $('#t-names').value });
 $('#s-save').onclick = async () => { await call({ action: 'settings', duration: +$('#s-dur').value, per_team: +$('#s-per').value }); $('#s-msg').textContent = 'تم الحفظ'; };
 $('#s-sched').onclick = () => call({ action: 'settings', start_at: $('#s-start').value });
 $('#s-gsave').onclick = () => call({ action: 'settings', grace: +$('#s-grace').value });
-$('#reset').onclick = () => { if (confirm('سيتم حذف كل التسليمات وتوزيع الأسئلة وإعادة المسابقة لحالة "لم تبدأ". متأكد؟')) call({ action: 'reset' }); };
+$('#reset').onclick = () => { if (confirm('سيتم حذف كل التسليمات وتوزيع الأسئلة وإعادة المسابقة لحالة "لم تبدأ". متأكد؟')) call({ action: 'reset', confirm: true }); };
 $('#tq').oninput = () => D && drawTeams();
 load(); setInterval(load, 10000);
 })();

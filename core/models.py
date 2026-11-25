@@ -10,6 +10,8 @@ class Config(models.Model):
     questions_per_team = models.PositiveIntegerField('عدد الأسئلة لكل فريق', default=10)
     status = models.CharField('الحالة', max_length=12, choices=STATUS, default='not_started')
     ended_at = models.DateTimeField(null=True, blank=True)
+    paused_at = models.DateTimeField('بدء الإيقاف المؤقت الحالي', null=True, blank=True)
+    paused_seconds = models.PositiveIntegerField('إجمالي مدد الإيقاف المؤقت (ثانية)', default=0)
     leaderboard_published = models.BooleanField('نشر الترتيب', default=False)
 
     class Meta:
