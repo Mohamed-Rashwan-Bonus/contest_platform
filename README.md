@@ -21,7 +21,7 @@ Compose يشغل PostgreSQL 16 ويشغل migrations قبل خادم التطب�
 
 ## النشر السحابي
 
-متغير `DATABASE_URL` مطلوب عند `DEBUG=0)، ويجب أن يشير إلى PostgreSQL. على PythonAnywhere اضبطه من إعدادات البيئة السرية للحساب، مع `SECRET_KEY` و`ALLOWED_HOSTS` و`CSRF_TRUSTED_ORIGINS` و`HTTPS=1` عند إنهاء TLS أمام التطبيق. بعد تثبيت المتطلبات شغّل:
+متغير `DATABASE_URL` مطلوب عند `DEBUG=0`، ويجب أن يشير إلى PostgreSQL. على PythonAnywhere اضبطه من إعدادات البيئة السرية للحساب، مع `SECRET_KEY` و`ALLOWED_HOSTS` و`CSRF_TRUSTED_ORIGINS` و`HTTPS=1` عند إنهاء TLS أمام التطبيق. بعد تثبيت المتطلبات شغّل:
 
 ```bash
 python manage.py migrate
