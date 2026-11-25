@@ -65,7 +65,7 @@ python manage.py createsuperuser
 
 ## النسخ الاحتياطي والاستعادة
 
-السكربت `scripts/backup-postgres.sh` ينشئ نسخة PostgreSQL مشفرة الصيغة. على Linux شغّله يوميًا من cron بعد تجهيز مجلد النسخ الاحتياطي:
+السكربت `scripts/backup-postgres.sh` ينشئ نسخة PostgreSQL مضغوطة بصيغة custom. على Linux شغّله يوميًا من cron بعد تجهيز مجلد النسخ الاحتياطي:
 
 ```cron
 0 2 * * * cd /path/to/contest_platform && ./scripts/backup-postgres.sh
