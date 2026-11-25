@@ -34,7 +34,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;color:var(--navy)
    <h3><span class="n">1</span>الأسئلة</h3>
    <p id="q-sum">...</p>
    <label class="btn light sm" style="display:inline-block;margin:0;cursor:pointer">رفع ملف الأسئلة (CSV)<input type="file" id="q-file" accept=".csv,text/csv" hidden></label>
-   <div class="msgline"><a href="/dashboard/questions_template.csv">تحميل نموذ الملف</a></div>
+   <div class="msgline"><a href="/dashboard/questions_template.csv">تحميل نموذج الملف</a></div>
    <div class="msgline" id="q-msg"></div>
   </div>
   <div class="card step" id="st-t">
@@ -42,11 +42,11 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;color:var(--navy)
    <p id="t-sum">...</p>
    <div class="row"><input type="number" id="t-count" min="1" max="1000" value="200"><button class="btn sm" id="t-make">إنشاء فرق</button></div>
    <details><summary>أو بأسماء محددة</summary><textarea id="t-names" rows="4" placeholder="اسم فريق في كل سطر"></textarea><button class="btn sm light" id="t-make2">إنشاء بالأسماء</button></details>
-   <div class="msgline"><a href="/dashboard/teams.csv">تحميل أكود الفرق (CSV)</a></div>
+   <div class="msgline"><a href="/dashboard/teams.csv">تحميل أكواد الفرق (CSV)</a></div>
    <div class="msgline" id="t-msg"></div>
   </div>
   <div class="card step good" id="st-s">
-   <h3><span class="n">3</span>الإعداداح</h3>
+   <h3><span class="n">3</span>الإعدادات</h3>
    <p>المدة وعدد الأسئلة لكل فريق.</p>
    <div class="row"><label style="margin:0">المدة (دقيقة) <input type="number" id="s-dur" min="1"></label></div>
    <div class="row"><label style="margin:0">أسئلة كل فريق <input type="number" id="s-per" min="1"></label></div>
@@ -59,7 +59,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;color:var(--navy)
 
  <div class="card">
   <div class="sbar"><p class="lab" style="margin:0">الفرق</p><input id="tq" placeholder="ابحث باسم الفريق أو الكود"></div>
-  <div class="tw"><table><thead><tr><th>الفريق</th><th>الكود</th><th>الحالة</th><th>الدرجة</th><th>إجراء</th></tr></thead><tbody id="tt"></tbody></table></div>
+  <div class="tw"><table><thead><tr><th>الفريق</th><th>الكود</th><th>الحالة</th><th>الدرجة</th><th>إجراءات</th></tr></thead><tbody id="tt"></tbody></table></div>
  </div>
 
  <div class="card" style="margin-top:20px">
@@ -70,7 +70,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;color:var(--navy)
     <label style="margin:0">فترة السماح (ثانية) <input type="number" id="s-grace" min="0" style="width:90px"></label>
     <button class="btn sm light" id="s-gsave">حفظ</button>
    </div>
-   <div class="msgline">بعد حفظ الجدولة اضغط “تفعيل المسابقة المجدولة” من أعلى الصفحة، وسيدخل الفرق غرف الانتظار حتى الموعد.</div>
+   <div class="msgline">بعد حفظ الجدولة اضغط "تفعيل المسابقة المجدولة" من أعلى الصفحة، وسيدخل الفرق غرفة الانتظار حتى الموعد.</div>
    <div class="row" style="margin-top:14px"><button class="btn sm red" id="reset">مسح بيانات التجربة (التسليمات والتوزيع)</button></div>
   </details>
   <details><summary>سجل العمليات</summary><div id="logs" style="font-size:14px;margin-top:10px"></div></details>
