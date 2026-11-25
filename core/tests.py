@@ -1,7 +1,7 @@
 import json
 from datetime import timedelta
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.core.cache import cache
 from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
@@ -61,12 +61,13 @@ class FlowTests(Base):
         self.assertTrue(r1['ok'])
         self.assertEqual(r1['receipt'], r2['receipt'])
         self.assertEqual(Submission.objects.count(), 1)
-        self.assertEqual(Submission.objects.get().score, 7)
+        expected = sum(Question.objects.get(pk=q['id']).difficulty for q in qs[:7])
+        self.assertEqual(Submission.objects.get().score, expected)
 
     def test_late_within_grace_flagged_and_after_grace_rejected(self):
         self.login()
         post(self.c, '/api/start')
-        self.cfg.start_at = timezone.now() - timedelta(minutes=46)  # انتهى منذ دقيقة
+        self.cfg.start_at = timezone.now() - timedelta(minutes=45, seconds=15)  # انتهى منذ 15 ثانية
         self.cfg.save()
         r = post(self.c, '/api/submit', {'answers': {}})
         self.assertEqual(r.status_code, 200)
@@ -104,7 +105,7 @@ class LeaderboardAndAdminTests(Base):
         self.assertFalse(self.c.get('/api/leaderboard').json()['published'])
         t2 = Team.objects.create(name='T2', code='CCCC-DDDD')
         c2 = Client()
-        for c, code, n in ((self.c, 'AAAA-BBBB', 3), (c2, 'CCCC-DDDD', 5)):
+        for c, code, n in ((self.c, 'AAAA-BBBB', 1), (c2, 'CCCC-DDDD', 10)):
             self.login(c, code)
             qs = post(c, '/api/start').json()['questions']
             post(c, '/api/submit', {'answers': {str(q['id']): 1 for q in qs[:n]}})
@@ -116,14 +117,15 @@ class LeaderboardAndAdminTests(Base):
 
     def test_admin_api_requires_staff_and_controls(self):
         self.assertEqual(Client().get('/api/admin/overview').status_code, 403)
-        User.objects.create_user('boss', password='x', is_staff=True)
+        user = User.objects.create_user('boss', password='x', is_staff=True)
+        user.groups.add(Group.objects.get(name='contest_organizers'))
         a = Client()
         a.login(username='boss', password='x')
         self.assertEqual(a.get('/api/admin/overview').json()['stats']['teams'], 1)
-        self.assertEqual(post(a, '/api/admin/control', {'action': 'extend', 'team_id': self.team.pk, 'minutes': 5}).status_code, 200)
+        self.assertEqual(post(a, '/api/admin/control', {'action': 'extend', 'team_id': self.team.pk, 'minutes': 5, 'confirm': True}).status_code, 200)
         self.team.refresh_from_db()
         self.assertEqual(self.team.extra_seconds, 300)
-        post(a, '/api/admin/control', {'action': 'end'})
+        post(a, '/api/admin/control', {'action': 'end', 'confirm': True})
         self.assertEqual(Config.get().status, 'ended')
         self.assertEqual(a.get('/dashboard/export.csv').status_code, 200)
 
@@ -143,7 +145,7 @@ class SetupTests(Base):
         self.assertEqual(r.json()['error'], 'no_questions')
 
     def test_dashboard_import_teams_reset(self):
-        User.objects.create_user('boss', password='x', is_staff=True)
+        User.objects.create_superuser('boss', email='boss@example.com', password='x')
         a = Client()
         a.login(username='boss', password='x')
         csv_text = 'text,code,a,b,c,d,correct,category,difficulty\nس1,,1,2,3,4,B,x,2\nس2,,1,2,3,4,Z,x,1\n'
@@ -165,7 +167,7 @@ class SetupTests(Base):
 
 class AdminMixin:
     def admin(self):
-        User.objects.create_user('boss', password='x', is_staff=True)
+        User.objects.create_superuser('boss', email='boss@example.com', password='x')
         a = Client()
         a.login(username='boss', password='x')
         return a
@@ -204,14 +206,14 @@ class PauseTests(AdminMixin, Base):
 class RobustnessTests(AdminMixin, Base):
     def test_bad_admin_numbers_return_400_not_500(self):
         a = self.admin()
-        for payload in ({'action': 'settings', 'duration': 'abc'}, {'action': 'settings', 'grace': []},
-                        {'action': 'extend', 'team_id': self.team.pk, 'minutes': 'x'},
-                        {'action': 'settings', 'per_team': None}):
+        for payload in ({'action': 'settings', 'duration': 'abc', 'confirm': True}, {'action': 'settings', 'grace': [], 'confirm': True},
+                        {'action': 'extend', 'team_id': self.team.pk, 'minutes': 'x', 'confirm': True},
+                        {'action': 'settings', 'per_team': None, 'confirm': True}):
             self.assertEqual(post(a, '/api/admin/control', payload).status_code, 400, payload)
 
     def test_extend_cannot_be_negative(self):
         a = self.admin()
-        r = post(a, '/api/admin/control', {'action': 'extend', 'team_id': self.team.pk, 'minutes': -30})
+        r = post(a, '/api/admin/control', {'action': 'extend', 'team_id': self.team.pk, 'minutes': -30, 'confirm': True})
         self.assertEqual(r.status_code, 400)
         self.team.refresh_from_db()
         self.assertEqual(self.team.extra_seconds, 0)  # لا يقصّر وقت الفريق

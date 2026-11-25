@@ -53,3 +53,13 @@ class DraftAdmin(admin.ModelAdmin):
 @admin.register(ActivityLog)
 class LogAdmin(admin.ModelAdmin):
     list_display = ('at', 'actor', 'action', 'detail')
+    readonly_fields = ('at', 'actor', 'action', 'detail')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return request.method in ('GET', 'HEAD')
+
+    def has_delete_permission(self, request, obj=None):
+        return False

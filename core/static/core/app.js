@@ -49,7 +49,7 @@ async function api(path, data) {
 }
 
 // ---------- حالة ----------
-let S = {}, offset = 0, Q = [], A = {}, M = {}, cur = 0, key = '', dirty = false, submitted = null, timerOn = false, autoDone = false;
+let S = {}, offset = 0, Q = [], A = {}, M = {}, cur = 0, key = '', dirty = false, submitted = null, timerOn = false, stateSyncOn = false, autoDone = false, pendingAuto = false, pausedRemaining = null;
 const now = () => Date.now() + offset;
 function screen(id) {
   document.querySelectorAll('.screen').forEach(e => e.classList.toggle('on', e.id === 's-' + id));
@@ -58,6 +58,14 @@ function screen(id) {
 }
 function applyState(st) {
   S = st; offset = st.server_time - Date.now();
+  pausedRemaining = st.phase === 'paused' ? Math.max(0, (st.ends_at - st.server_time) / 1000) : null;
+  const notice = $('#pause-notice');
+  if (notice) {
+    notice.classList.toggle('hide', st.phase !== 'paused');
+    notice.textContent = st.phase === 'paused' ? 'المسابقة متوقفة مؤقتًا. الوقت متجمّد، والتسليم النهائي متاح بعد الاستئناف.' : '';
+  }
+  const submit = $('#rv-submit');
+  if (submit) submit.disabled = st.phase === 'paused';
   if (st.title) { document.title = st.title; $('#title').textContent = st.title; }
 }
 async function persist() { await store.set(key, { A, M, cur }); dirty = true; }
@@ -98,13 +106,12 @@ async function waitRoom() {
   while (document.querySelector('#s-wait.on')) {
     const left = S.start_at ? Math.max(0, Math.ceil((S.start_at - now()) / 1000)) : null;
     $('#w-cd').textContent = S.phase === 'paused' ? 'متوقفة مؤقتًا' : left === null ? 'بانتظار المنظمين' : fmt(left);
-    if (left === 0 || left === null || S.phase === 'paused') {
-      if (Date.now() - polled > (left === 0 ? 1500 : 5000)) {
+    const pollEvery = left === 0 ? 1500 : (left === null || S.phase === 'paused' ? 5000 : 15000);
+    if (Date.now() - polled > pollEvery) {
         polled = Date.now();
         const st = await api('/api/state');
         if (st.error === 'replaced' || st.error === 'auth') return sessionLost(st.error);
         if (!st.error) { applyState(st); if (S.phase === 'running') { await sleep(jitter); return enterQuiz(); } if (S.phase === 'closed') return closedScreen(); }
-      }
     }
     await sleep(250);
   }
@@ -129,10 +136,12 @@ async function enterQuiz() {
   A = { ...(r.draft || {}), ...(local.A || {}) }; M = local.M || {}; cur = Math.min(local.cur || 0, Q.length - 1);
   drawQ(); screen('quiz');
   if (!timerOn) { timerOn = true; tick(); backupLoop(); }
+  if (!stateSyncOn) { stateSyncOn = true; quizStateLoop(); }
 }
 function drawQ() {
   const q = Q[cur];
   $('#qn').textContent = 'السؤال ' + (cur + 1) + ' من ' + Q.length;
+  $('#qd').textContent = q.difficulty_label + ' · ' + (q.difficulty === 1 ? '1 نقطة' : q.difficulty === 2 ? '2 نقطتان' : '3 نقاط');
   $('#qt').textContent = q.text;
   const c = $('#qc'); c.textContent = q.code || ''; c.classList.toggle('hide', !q.code);
   const o = $('#qo'); o.innerHTML = '';
@@ -158,14 +167,33 @@ $('#mk').onclick = () => { const id = Q[cur].id; M[id] = !M[id]; persist(); draw
 
 function tick() {
   if (submitted) return;
-  const rem = Math.max(0, Math.ceil((S.ends_at - now()) / 1000));
+  const remaining = S.phase === 'paused' && pausedRemaining != null
+    ? pausedRemaining : (S.ends_at - now()) / 1000;
+  const rem = Math.max(0, Math.ceil(remaining));
   const total = Math.max(1, (S.ends_at - S.start_at) / 1000), p = Math.min(100, rem / total * 100);
   $('#tm').textContent = fmt(rem); $('#fl').style.width = p + '%';
   $('#fl').style.background = p < 10 ? '#d64545' : p < 25 ? '#e08a00' : '#1B3A7A';
   $('#tm').style.background = p < 10 ? '#d64545' : p < 25 ? '#c77700' : '#161d2f';
-  if (rem === 0 && !autoDone) { autoDone = true; setTimeout(() => sendSubmit(true), Math.random() * 2500); }
+  if (rem === 0 && S.phase !== 'paused' && !autoDone) { autoDone = true; setTimeout(() => sendSubmit(true), Math.random() * 2500); }
   setTimeout(tick, 250);
 }
+async function quizStateLoop() {
+  while (!submitted) {
+    await sleep(5000);
+    if (!document.querySelector('#s-quiz.on, #s-review.on')) continue;
+    const st = await api('/api/state');
+    if (st.error === 'replaced' || st.error === 'auth') { sessionLost(st.error); stateSyncOn = false; return; }
+    if (!st.error) {
+      applyState(st);
+      if (st.submitted) { showReceipt(st.submitted.receipt); return; }
+      if (pendingAuto && st.phase !== 'paused') {
+        pendingAuto = false;
+        sendSubmit(true);
+      }
+    }
+  }
+}
+
 async function backupLoop() {
   while (!submitted) {
     await sleep(45000 + Math.random() * 15000);
@@ -204,6 +232,14 @@ async function sendSubmit(auto) {
     if (r.ok) { sending = false; return showReceipt(r.receipt); }
     if (r.error === 'closed') { sending = false; return setReceipt('closed'); }
     if (r.error === 'auth' || r.error === 'replaced') { sending = false; setReceipt('auth'); return; }
+    if (r.error === 'paused') {
+      pendingAuto = pendingAuto || auto;
+      sending = false;
+      screen(auto ? 'quiz' : 'review');
+      const notice = $('#pause-notice');
+      if (notice) { notice.classList.remove('hide'); notice.textContent = 'المسابقة متوقفة مؤقتًا. تم حفظ إجاباتك كمسودة، وسيُستأنف التسليم بعد عودة المسابقة.'; }
+      return;
+    }
     setReceipt('retry', n); await sleep(Math.min(2000 + n * 1000, 10000));
   }
 }

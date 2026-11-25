@@ -48,12 +48,14 @@ def team_end(cfg, team, now=None):
 def phase(cfg, team=None, now=None):
     """waiting | running | paused | closed  (الوقت دائماً من السيرفر)"""
     now = now or timezone.now()
+    if cfg.status == 'ended':
+        return 'closed'
     if cfg.status == 'not_started' or not cfg.start_at or now < cfg.start_at:
         return 'waiting'
     if cfg.status == 'paused':
         return 'paused'
     end = team_end(cfg, team, now) if team else global_end(cfg, now)
-    if cfg.status == 'ended' or now >= end:
+    if now >= end:
         return 'closed'
     return 'running'
 
@@ -103,8 +105,15 @@ def clean_answers(team, answers):
 
 
 def grade(team, answers):
-    key = {a.question_id: a.question.correct_index for a in team.assignments.select_related('question')}
-    return sum(1 for k, v in answers.items() if key.get(int(k)) == v)
+    key = {
+        a.question_id: (a.question.correct_index, a.question.difficulty)
+        for a in team.assignments.select_related('question')
+    }
+    # Approved scoring: easy=1, medium=2, hard=3; wrong or blank=0.
+    return sum(
+        key[int(qid)][1] for qid, selected in answers.items()
+        if int(qid) in key and key[int(qid)][0] == selected
+    )
 
 
 def make_submission(team, answers, auto=False, late=False, ip=None, by_admin=False):
@@ -127,7 +136,7 @@ def leaderboard(force=False):
         return data
     cfg = Config.get()
     rows = []
-    for s in Submission.objects.select_related('team').order_by('-score', 'submitted_at'):
+    for s in Submission.objects.select_related('team').order_by('-score', 'submitted_at', 'team_id'):
         sec = int((s.submitted_at - cfg.start_at).total_seconds()) if cfg.start_at else None
         rows.append({'name': s.team.name, 'score': s.score,
                      'seconds': max(sec, 0) if sec is not None else None})

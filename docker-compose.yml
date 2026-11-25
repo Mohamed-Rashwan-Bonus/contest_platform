@@ -1,25 +1,38 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: contest_platform_db
+    environment:
+      POSTGRES_DB: contest
+      POSTGRES_USER: contest
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?set DB_PASSWORD in your environment or .env}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U contest -d contest"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
   web:
     build: .
     image: contest_platform:latest
     container_name: contest_platform
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8000:8000"
     environment:
       DEBUG: "0"
-      # REQUIRED: long random string (32+ chars). The app refuses to start with a weak key.
-      # Generate: python -c "import secrets;print(secrets.token_urlsafe(48))"
       SECRET_KEY: "${SECRET_KEY:?set SECRET_KEY in your environment or .env}"
-      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-*}"
+      DATABASE_URL: "postgresql://contest:${DB_PASSWORD:?set DB_PASSWORD in your environment or .env}@db:5432/contest"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:?set ALLOWED_HOSTS in your environment or .env}"
       CSRF_TRUSTED_ORIGINS: "${CSRF_TRUSTED_ORIGINS:-}"
-      # 1 if behind a single reverse proxy (nginx/Caddy/Traefik): lets the app read the real client IP. 0 = direct.
       NUM_PROXIES: "${NUM_PROXIES:-0}"
-      # Set to 1 ONLY when the site is served over https (enables Secure cookies).
       HTTPS: "${HTTPS:-0}"
-      DB_PATH: /data/db.sqlite3
-    volumes:
-      - contest_data:/data
     restart: unless-stopped
 
 volumes:
-  contest_data:
+  postgres_data:

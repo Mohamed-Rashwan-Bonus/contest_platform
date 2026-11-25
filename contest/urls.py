@@ -12,6 +12,8 @@ urlpatterns = [
     path('api/leaderboard', views.leaderboard_view),
     path('dashboard/', views.dashboard, name='dashboard'),
     path('dashboard/export.csv', views.export_csv),
+    path('dashboard/export.xlsx', views.export_xlsx),
+    path('dashboard/assignments.csv', views.assignments_csv),
     path('dashboard/teams.csv', views.teams_csv),
     path('dashboard/questions_template.csv', views.questions_template),
     path('api/admin/overview', views.admin_overview),

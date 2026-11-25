@@ -5,6 +5,8 @@
 db.sqlite3
 .cache/
 .env
+backups/
+*.dump
 .secret_key
 data/
 .venv
