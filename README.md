@@ -2,7 +2,21 @@
 
 Django + SQLite (WAL) + واجهة HTML/CSS/JS خفيفة. الـ standings تتجدد كل 3 دقائق من cache.
 
-## تشغيل محلي سريع
+## تشغيل بملفات جاهزة (بدون أوامر)
+| الملف | الاستخدام |
+|---|---|
+| `run.bat` | ويندوز: إعداد البيئة وتثبيت الحزم والترحيل ثم التشغيل على المنفذ 8000 (نقر مزدوج) |
+| `serve.bat` | ويندوز: تشغيل إنتاجي بـ waitress و`DEBUG=0` وجمع الملفات الثابتة |
+| `run.sh` | لينكس/ماك: نفس خطوات `run.bat` |
+| `serve.sh` | لينكس/ماك: تشغيل إنتاجي بـ waitress |
+| `Procfile` | منصات الاستضافة (Render / Railway / Heroku) |
+| `Dockerfile` + `docker-compose.yml` | تشغيل عبر Docker: `docker compose up --build` |
+| `.env.example` | نموذج متغيرات البيئة المطلوبة للإنتاج |
+
+> `run.bat` يحتاج Python 3.10+ مثبتًا من python.org مع خيار **Add python.exe to PATH**.
+> ملفات `serve.*` تولّد مفتاح `SECRET_KEY` عشوائيًا في `.secret_key` (غير مرفوع للمستودع).
+
+## تشغيل محلي سريع (يدوي)
 ```bash
 pip install -r requirements.txt
 python manage.py migrate
