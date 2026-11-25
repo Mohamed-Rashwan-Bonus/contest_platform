@@ -42,7 +42,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 'verbose_name': 'إعدادات المسابقة',
-                'verbose_name_plural': 'إعادات المسابقة',
+                'verbose_name_plural': 'إعدادات المسابقة',
             },
         ),
         migrations.CreateModel(
@@ -55,10 +55,10 @@ class Migration(migrations.Migration):
                 ('option_b', models.CharField(max_length=300)),
                 ('option_c', models.CharField(max_length=300)),
                 ('option_d', models.CharField(max_length=300)),
-                ('correct', models.CharField(choices=[('A', 'A'), ('B', 'B'), ('C', 'C'), ('D', 'D')], max_length=1, verbose_name='الإتابة الصحَيحة')),
-                ('category', models.CharField(blank=True, max_length=60, verbose_name='البصنيف')),
+                ('correct', models.CharField(choices=[('A', 'A'), ('B', 'B'), ('C', 'C'), ('D', 'D')], max_length=1, verbose_name='الإجابة الصحيحة')),
+                ('category', models.CharField(blank=True, max_length=60, verbose_name='التصنيف')),
                 ('difficulty', models.PositiveSmallIntegerField(choices=[(1, 'سهل'), (2, 'متوسط'), (3, 'صعب')], default=1, verbose_name='الصعوبة')),
-                ('is_active', models.BooleanField(default=True, verbose_name='مفعل')),
+                ('is_active', models.BooleanField(default=True, verbose_name='مفعّل')),
             ],
             options={
                 'verbose_name': 'سؤال',
@@ -72,10 +72,10 @@ class Migration(migrations.Migration):
                 ('name', models.CharField(max_length=120, verbose_name='اسم الفريق')),
                 ('code', models.CharField(max_length=16, unique=True, verbose_name='كود الدخول')),
                 ('members', models.TextField(blank=True, verbose_name='الأعضاء')),
-                ('is_active', models.BooleanField(default=True, verbose_name='مفعل')),
+                ('is_active', models.BooleanField(default=True, verbose_name='مفعّل')),
                 ('session_token', models.CharField(blank=True, max_length=40)),
                 ('started_at', models.DateTimeField(blank=True, null=True)),
-                ('extra_seconds', models.IntegerField(default=0, verbose_name='وقت ضافي (ثانية)')),
+                ('extra_seconds', models.IntegerField(default=0, verbose_name='وقت إضافي (ثانية)')),
                 ('last_seen', models.DateTimeField(blank=True, null=True)),
             ],
             options={
@@ -98,8 +98,8 @@ class Migration(migrations.Migration):
                 ('team', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, to='core.team')),
             ],
             options={
-                'verbose_name': 'تسلٍيم',
-                'verbose_name_plural': 'التسلٍيمات',
+                'verbose_name': 'تسليم',
+                'verbose_name_plural': 'التسليمات',
             },
         ),
         migrations.CreateModel(
