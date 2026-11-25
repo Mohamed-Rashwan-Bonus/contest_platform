@@ -36,7 +36,7 @@ class FlowTests(Base):
         self.assertEqual(self.login(code='ZZZZ-ZZZZ').status_code, 400)
         r = self.login()
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(self.login(code='aaaabbbb').status_code, 200)
+        self.assertEqual(self.login(code='aaaabbbb').status_code, 200)  # تطبيع الكود
 
     def test_assignment_stable_balanced_and_no_answers_leak(self):
         self.login()
@@ -52,7 +52,7 @@ class FlowTests(Base):
     def test_submit_grades_and_is_idempotent(self):
         self.login()
         qs = post(self.c, '/api/start').json()['questions']
-        ans = {str(q['id']): 1 for q in qs[:7]}
+        ans = {str(q['id']): 1 for q in qs[:7]}  # B صحيحة = index 1
         ans.update({str(qs[7]['id']): 0, '99999': 1})
         r1 = post(self.c, '/api/submit', {'answers': ans}).json()
         r2 = post(self.c, '/api/submit', {'answers': {}}).json()
@@ -64,7 +64,7 @@ class FlowTests(Base):
     def test_late_within_grace_flagged_and_after_grace_rejected(self):
         self.login()
         post(self.c, '/api/start')
-        self.cfg.start_at = timezone.now() - timedelta(minutes=46)
+        self.cfg.start_at = timezone.now() - timedelta(minutes=46)  # انتهى منذ دقيقة
         self.cfg.save()
         r = post(self.c, '/api/submit', {'answers': {}})
         self.assertEqual(r.status_code, 200)
