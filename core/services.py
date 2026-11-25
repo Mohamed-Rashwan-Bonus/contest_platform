@@ -1,0 +1,175 @@
+import random
+import secrets
+from datetime import timedelta
+
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
+from django.db.models import Count
+from django.utils import timezone
+
+from .models import ActivityLog, Assignment, Config, Question, Submission, Team
+
+CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+
+
+def ms(dt):
+    return int(dt.timestamp() * 1000) if dt else None
+
+
+def new_code():
+    r = ''.join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+    return r[:4] + '-' + r[4:]
+
+
+def new_receipt():
+    return 'EPS-%s-%s' % (secrets.token_hex(2).upper(), secrets.token_hex(2).upper())
+
+
+def log(actor, action, detail=''):
+    ActivityLog.objects.create(actor=str(actor)[:80], action=action, detail=detail[:300])
+
+
+def global_end(cfg):
+    if not cfg.start_at:
+        return None
+    scheduled = cfg.start_at + timedelta(minutes=cfg.duration_minutes)
+    return min(cfg.ended_at, scheduled) if cfg.ended_at else scheduled
+
+
+def team_end(cfg, team):
+    g = global_end(cfg)
+    return g + timedelta(seconds=team.extra_seconds) if g else None
+
+
+def phase(cfg, team=None, now=None):
+    """waiting | running | paused | closed  (الوقت دائماً من السيرفر)"""
+    now = now or timezone.now()
+    if cfg.status == 'not_started' or not cfg.start_at or now < cfg.start_at:
+        return 'waiting'
+    if cfg.status == 'paused':
+        return 'paused'
+    end = team_end(cfg, team) if team else global_end(cfg)
+    if cfg.status == 'ended' or now >= end:
+        return 'closed'
+    return 'running'
+
+
+def assign_questions(team, cfg):
+    """توزيع ثابت: متوازن حسب الصعوبة وأقل الأسئلة استخدامًا أولًا، ثم يتثبت ولا يتغير."""
+    with transaction.atomic():
+        if team.assignments.exists():
+            return
+        usage = {r['question_id']: r['c'] for r in
+                 Assignment.objects.values('question_id').annotate(c=Count('id'))}
+        qs = list(Question.objects.filter(is_active=True))
+        n = min(cfg.questions_per_team, len(qs))
+        if n == 0:
+            raise ValueError('not enough questions')
+        rnd = random.SystemRandom()
+        rnd.shuffle(qs)
+        qs.sort(key=lambda q: usage.get(q.id, 0))
+        hard = n // 5
+        easy = (n - hard + 1) // 2
+        want = {1: easy, 2: n - hard - easy, 3: hard}
+        chosen = []
+        for d, k in want.items():
+            chosen += [q for q in qs if q.difficulty == d][:k]
+        if len(chosen) < n:
+            chosen += [q for q in qs if q not in chosen][:n - len(chosen)]
+        rnd.shuffle(chosen)
+        Assignment.objects.bulk_create(
+            [Assignment(team=team, question=q, position=i) for i, q in enumerate(chosen)])
+
+
+def clean_answers(team, answers):
+    ids = set(team.assignments.values_list('question_id', flat=True))
+    out = {}
+    if isinstance(answers, dict):
+        for k, v in answers.items():
+            try:
+                qid, v = int(k), int(v)
+            except (TypeError, ValueError):
+                continue
+            if qid in ids and 0 <= v <= 3:
+                out[str(qid)] = v
+    return out
+
+
+def grade(team, answers):
+    key = {a.question_id: a.question.correct_index for a in team.assignments.select_related('question')}
+    return sum(1 for k, v in answers.items() if key.get(int(k)) == v)
+
+
+def make_submission(team, answers, auto=False, late=False, ip=None, by_admin=False):
+    """idempotent: فريق واحد = تسليم واحد. المحاولة الثانية ترجع نفس الإيصال."""
+    answers = clean_answers(team, answers)
+    try:
+        with transaction.atomic():
+            sub = Submission.objects.create(
+                team=team, answers=answers, score=grade(team, answers), auto=auto, is_late=late,
+                by_admin=by_admin, receipt=new_receipt(), ip=ip, submitted_at=timezone.now())
+        return sub, True
+    except IntegrityError:
+        return Submission.objects.get(team=team), False
+
+
+def leaderboard(force=False):
+    """يُحسب مرة كل 3 دقائق ويُخزَّن في cache."""
+    data = None if force else cache.get('lb')
+    if data:
+        return data
+    cfg = Config.get()
+    rows = []
+    for s in Submission.objects.select_related('team').order_by('-score', 'submitted_at'):
+        sec = int((s.submitted_at - cfg.start_at).total_seconds()) if cfg.start_at else None
+        rows.append({'name': s.team.name, 'score': s.score,
+                     'seconds': max(sec, 0) if sec is not None else None})
+    for i, r in enumerate(rows, 1):
+        r['rank'] = i
+    data = {'rows': rows, 'updated_at': ms(timezone.now()), 'total_teams': Team.objects.count()}
+    cache.set('lb', data, 180)
+    return data
+
+
+def import_questions_csv(text):
+    """يستورد أسئلة من نص CSV: text,code,a,b,c,d,correct,category,difficulty"""
+    import csv
+    import io
+    rd = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
+    cols = {(f or '').strip().lower() for f in (rd.fieldnames or [])}
+    if not {'text', 'a', 'b', 'c', 'd', 'correct'} <= cols:
+        raise ValueError('missing_columns')
+    n, bad = 0, []
+    for i, r in enumerate(rd, 2):
+        r = {(k or '').strip().lower(): (v or '').strip() for k, v in r.items()}
+        c = r.get('correct', '').upper()
+        if c in ('1', '2', '3', '4'):
+            c = 'ABCD'[int(c) - 1]
+        if not r.get('text') or len(c) != 1 or c not in 'ABCD':
+            bad.append(i)
+            continue
+        try:
+            d = min(3, max(1, int(r.get('difficulty') or 1)))
+        except ValueError:
+            d = 1
+        Question.objects.create(text=r['text'], code=r.get('code', ''), option_a=r['a'], option_b=r['b'],
+                                option_c=r['c'], option_d=r['d'], correct=c,
+                                category=r.get('category', ''), difficulty=d)
+        n += 1
+    return n, bad
+
+
+def create_teams(names=None, count=0):
+    names = [n.strip() for n in (names or []) if n.strip()]
+    if not names:
+        start = Team.objects.count()
+        names = ['فريق %03d' % (start + i) for i in range(1, count + 1)]
+    out = []
+    for nm in names:
+        while True:
+            c = new_code()
+            if not Team.objects.filter(code=c).exists():
+                break
+        Team.objects.create(name=nm[:120], code=c)
+        out.append((nm, c))
+    return out
