@@ -3,7 +3,7 @@ import csv
 import json
 from functools import wraps
 
-from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.admin.views.decorators import staff_member_required  # noqa: F401
 from django.core.cache import cache
 from django.db.models import Avg
 from django.http import HttpResponse, JsonResponse
@@ -55,7 +55,7 @@ def staff_required(fn):
 
 
 def soft(fn):
-    fn.soft = True
+    fn.soft = True  # يرجع 200 بدل 401 عند عدم تسجيل الدخول (لتفادي أخطاء الكونسول)
     return fn
 
 
@@ -73,6 +73,7 @@ def state_payload(team, cfg):
     }
 
 
+# ---------- صفحات ----------
 @ensure_csrf_cookie
 def app(request):
     return render(request, 'app.html', {'title': Config.get().title})
@@ -85,6 +86,7 @@ def dashboard(request):
     return render(request, 'dashboard.html', {'title': Config.get().title})
 
 
+# ---------- API الفرق ----------
 @require_POST
 def login_view(request):
     ip = client_ip(request)
@@ -98,6 +100,7 @@ def login_view(request):
     if not team:
         cache.set(tkey, cache.get(tkey, 0) + 1, 300)
         return JsonResponse({'error': 'bad_code'}, status=400)
+    # جلسة واحدة نشطة: الدخول من جهاز آخر يلغي الجلسة السابقة
     import secrets
     team.session_token = secrets.token_hex(16)
     team.last_seen = timezone.now()
@@ -133,6 +136,7 @@ def start_view(request):
     if not team.started_at:
         team.started_at = timezone.now()
         team.save(update_fields=['started_at'])
+    # لا نُرسل الإجابة الصحيحة أبدًا للمتصفح
     qs = [{'id': a.question_id, 'text': a.question.text, 'code': a.question.code,
            'options': a.question.options} for a in team.assignments.select_related('question')]
     d = Draft.objects.filter(team=team).first()
@@ -180,6 +184,7 @@ def leaderboard_view(request):
     return JsonResponse({'published': True, **S.leaderboard()})
 
 
+# ---------- API الأدمن ----------
 @require_GET
 @staff_required
 def admin_overview(request):
@@ -212,7 +217,7 @@ def admin_overview(request):
                   'submitted': len(subs), 'online': online, 'avg': round(avg, 2) if avg is not None else None},
         'teams': teams,
         'logs': [{'at': S.ms(l.at), 'actor': l.actor, 'action': l.action, 'detail': l.detail}
-                 for l in ActivityLog.objects.all()[:25]},
+                 for l in ActivityLog.objects.all()[:25]],
     })
 
 
