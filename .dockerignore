@@ -1,0 +1,16 @@
+.git
+.gitignore
+.gitattributes
+.venv
+venv
+__pycache__
+*.py[cod]
+*.sqlite3
+db.sqlite3
+staticfiles
+.cache
+.secret_key
+team_codes.csv
+*.log
+README.md
+docs
