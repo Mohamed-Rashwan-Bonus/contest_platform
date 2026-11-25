@@ -6,7 +6,7 @@ class Config(models.Model):
     title = models.CharField('عنوان المسابقة', max_length=120, default='مسابقة البرمجة')
     start_at = models.DateTimeField('وقت البداية', null=True, blank=True)
     duration_minutes = models.PositiveIntegerField('المدة بالدقائق', default=45)
-    grace_seconds = models.PositiveIntegerField('فترة السماح بالثواني', default=180)
+    grace_seconds = models.PositiveIntegerField('فترة السماح بالثواني', default=30)
     questions_per_team = models.PositiveIntegerField('عدد الأسئلة لكل فريق', default=10)
     status = models.CharField('الحالة', max_length=12, choices=STATUS, default='not_started')
     ended_at = models.DateTimeField(null=True, blank=True)

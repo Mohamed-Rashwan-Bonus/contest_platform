@@ -1,4 +1,5 @@
 from datetime import timedelta
+from io import BytesIO
 import csv
 import json
 import secrets
@@ -13,6 +14,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
 
 from . import services as S
 from .models import ActivityLog, Assignment, Config, Draft, Question, Submission, Team
@@ -78,11 +81,21 @@ def team_required(fn):
     return w
 
 
+def is_full_admin(user):
+    return user.is_authenticated and user.is_superuser
+
+
+def has_operator_access(user):
+    return is_full_admin(user) or (
+        user.is_authenticated and user.is_staff and
+        user.groups.filter(name='contest_organizers').exists()
+    )
+
+
 def staff_required(fn):
     @wraps(fn)
     def w(request, *a, **k):
-        u = request.user
-        if not (u.is_authenticated and u.is_staff):
+        if not has_operator_access(request.user):
             return JsonResponse({'error': 'forbidden'}, status=403)
         return fn(request, *a, **k)
     return w
@@ -115,9 +128,12 @@ def app(request):
 
 @ensure_csrf_cookie
 def dashboard(request):
-    if not (request.user.is_authenticated and request.user.is_staff):
+    if not has_operator_access(request.user):
         return redirect('/admin/login/?next=/dashboard/')
-    return render(request, 'dashboard.html', {'title': Config.get().title})
+    return render(request, 'dashboard.html', {
+        'title': Config.get().title,
+        'can_manage': is_full_admin(request.user),
+    })
 
 
 # ---------- API الفرق ----------
@@ -170,8 +186,12 @@ def start_view(request):
         team.started_at = timezone.now()
         team.save(update_fields=['started_at'])
     # لا نُرسل الإجابة الصحيحة أبدًا للمتصفح
-    qs = [{'id': a.question_id, 'text': a.question.text, 'code': a.question.code,
-           'options': a.question.options} for a in team.assignments.select_related('question')]
+    qs = [{
+        'id': a.question_id, 'text': a.question.text, 'code': a.question.code,
+        'options': a.question.options, 'category': a.question.category,
+        'difficulty': a.question.difficulty,
+        'difficulty_label': a.question.get_difficulty_display(),
+    } for a in team.assignments.select_related('question')]
     d = Draft.objects.filter(team=team).first()
     return JsonResponse({**state_payload(team, cfg), 'questions': qs, 'draft': d.answers if d else {}})
 
@@ -204,6 +224,8 @@ def submit_view(request):
     end = S.team_end(cfg, team, now)
     if not end:
         return JsonResponse({'error': 'not_started'}, status=409)
+    if cfg.status == 'paused':
+        return JsonResponse({'error': 'paused'}, status=409)
     if now > end + timedelta(seconds=cfg.grace_seconds):
         return JsonResponse({'error': 'closed'}, status=403)
     sub, created = S.make_submission(team, b.get('answers'), auto=bool(b.get('auto')),
@@ -270,9 +292,22 @@ def _admin_control(request):
     act = b.get('action')
     cfg = Config.get()
     who = request.user.get_username()
+    if not is_full_admin(request.user) and act not in {
+        'start_now', 'activate', 'pause', 'resume', 'end', 'publish',
+        'unpublish', 'refresh_lb', 'extend', 'accept_draft',
+    }:
+        return JsonResponse({'error': 'forbidden'}, status=403)
     now = timezone.now()
     detail = ''
     if act == 'start_now':
+        if b.get('confirm') is not True:
+            return JsonResponse({'error': 'confirm_required'}, status=409)
+        if cfg.status in ('active', 'paused') or Submission.objects.exists() or Assignment.objects.exists():
+            return JsonResponse({'error': 'reset_required'}, status=409)
+        if not Team.objects.exists() or not Question.objects.filter(is_active=True).exists():
+            return JsonResponse({'error': 'not_ready'}, status=409)
+        if b.get('duration') and not is_full_admin(request.user):
+            return JsonResponse({'error': 'forbidden'}, status=403)
         if b.get('duration'):
             cfg.duration_minutes = num(b, 'duration', 1, 1440)
         cfg.status, cfg.start_at, cfg.ended_at = 'active', now, None
@@ -295,8 +330,10 @@ def _admin_control(request):
         return JsonResponse({'ok': True, 'created': len(made)})
     elif act == 'reset':
         end = S.global_end(cfg, now)
-        if cfg.status in ('active', 'paused') and end and now < end and b.get('confirm') is not True:
-            return JsonResponse({'error': 'running_needs_confirm'}, status=409)  # المسابقة جارية: لا حذف بدون تأكيد صريح
+        running = cfg.status in ('active', 'paused') and end and now < end
+        if b.get('confirm') is not True:
+            error = 'running_needs_confirm' if running else 'confirm_required'
+            return JsonResponse({'error': error}, status=409)  # المسابقة جارية: لا حذف بدون تأكيد صريح
         Submission.objects.all().delete(); Draft.objects.all().delete(); Assignment.objects.all().delete()
         Team.objects.update(started_at=None, extra_seconds=0)
         cfg.status, cfg.ended_at, cfg.start_at, cfg.leaderboard_published = 'not_started', None, None, False
@@ -304,13 +341,19 @@ def _admin_control(request):
         cache.delete('lb')
         detail = 'reset competition data'
     elif act == 'activate':
+        if b.get('confirm') is not True:
+            return JsonResponse({'error': 'confirm_required'}, status=409)
+        if Submission.objects.exists() or Assignment.objects.exists():
+            return JsonResponse({'error': 'reset_required'}, status=409)
+        if not Team.objects.exists() or not Question.objects.filter(is_active=True).exists():
+            return JsonResponse({'error': 'not_ready'}, status=409)
         if not cfg.start_at:
             return JsonResponse({'error': 'set_start_first'}, status=400)
         cfg.status, cfg.ended_at = 'active', None
         cfg.paused_at, cfg.paused_seconds = None, 0
     elif act == 'pause':
         # الإيقاف يجمّد الوقت: النهاية تتأخر بقدر مدة الإيقاف (انظر services.global_end)
-        if cfg.status != 'active':
+        if cfg.status != 'active' or S.phase(cfg, None, now) != 'running':
             return JsonResponse({'error': 'not_running'}, status=409)
         cfg.status = 'paused'
         cfg.paused_at = max(now, cfg.start_at) if cfg.start_at else now
@@ -321,6 +364,8 @@ def _admin_control(request):
             cfg.paused_seconds += max(0, int((now - cfg.paused_at).total_seconds()))
         cfg.status, cfg.paused_at = 'active', None
     elif act == 'end':
+        if b.get('confirm') is not True:
+            return JsonResponse({'error': 'confirm_required'}, status=409)
         cfg.status, cfg.ended_at, cfg.paused_at = 'ended', now, None
     elif act in ('publish', 'unpublish'):
         cfg.leaderboard_published = act == 'publish'
@@ -328,6 +373,10 @@ def _admin_control(request):
     elif act == 'refresh_lb':
         cache.delete('lb')
     elif act == 'settings':
+        if b.get('confirm') is not True:
+            return JsonResponse({'error': 'confirm_required'}, status=409)
+        if cfg.status == 'paused' or (cfg.status == 'active' and cfg.start_at and now >= cfg.start_at):
+            return JsonResponse({'error': 'settings_locked'}, status=409)
         if 'title' in b:
             cfg.title = str(b['title'])[:120]
         if 'duration' in b:
@@ -337,12 +386,17 @@ def _admin_control(request):
         if 'grace' in b:
             cfg.grace_seconds = num(b, 'grace', 0, 3600)
         if 'start_at' in b:
-            dt = parse_datetime(b['start_at']) if b['start_at'] else None
+            raw_start = b['start_at']
+            dt = parse_datetime(raw_start) if raw_start else None
+            if raw_start and dt is None:
+                return JsonResponse({'error': 'bad_value'}, status=400)
             if dt and timezone.is_naive(dt):
                 dt = timezone.make_aware(dt)
             cfg.start_at = dt
         detail = json.dumps({k: b[k] for k in ('title', 'duration', 'grace', 'start_at') if k in b}, ensure_ascii=False)
     elif act == 'extend':
+        if b.get('confirm') is not True:
+            return JsonResponse({'error': 'confirm_required'}, status=409)
         t = Team.objects.filter(pk=b.get('team_id')).first()
         if not t:
             return JsonResponse({'error': 'no_team'}, status=404)
@@ -351,6 +405,8 @@ def _admin_control(request):
         t.save(update_fields=['extra_seconds'])
         detail = '%s +%s min' % (t.name, minutes)
     elif act == 'accept_draft':
+        if b.get('confirm') is not True:
+            return JsonResponse({'error': 'confirm_required'}, status=409)
         t = Team.objects.filter(pk=b.get('team_id')).first()
         d = Draft.objects.filter(team=t).first() if t else None
         if not t or not t.assignments.exists():
@@ -388,6 +444,54 @@ def questions_template(request):
 
 
 @staff_required
+def assignments_csv(request):
+    resp = HttpResponse(content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = 'attachment; filename="assignments.csv"'
+    resp.write('\ufeff')
+    w = csv.writer(resp)
+    w.writerow(['team', 'code', 'position', 'question', 'category', 'difficulty'])
+    for a in Assignment.objects.select_related('team', 'question').order_by('team__name', 'position'):
+        w.writerow([csv_safe(a.team.name), a.team.code, a.position + 1,
+                    csv_safe(a.question.text), csv_safe(a.question.category), a.question.get_difficulty_display()])
+    return resp
+
+
+@staff_required
+def export_xlsx(request):
+    cfg = Config.get()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'النتائج'
+    ws.append(['الترتيب', 'الفريق', 'الكود', 'الدرجة', 'وقت التسليم',
+               'الثواني من البداية', 'متأخر', 'تلقائي', 'بواسطة المنظم', 'الإيصال'])
+    for i, s in enumerate(
+        Submission.objects.select_related('team').order_by('-score', 'submitted_at', 'team_id'), 1
+    ):
+        seconds = int((s.submitted_at - cfg.start_at).total_seconds()) if cfg.start_at else None
+        ws.append([i, csv_safe(s.team.name), s.team.code, s.score,
+                   timezone.localtime(s.submitted_at).replace(tzinfo=None), seconds,
+                   'نعم' if s.is_late else 'لا', 'نعم' if s.auto else 'لا',
+                   'نعم' if s.by_admin else 'لا', s.receipt])
+    header_fill = PatternFill('solid', fgColor='1B3A7A')
+    for cell in ws[1]:
+        cell.font = Font(color='FFFFFF', bold=True)
+        cell.fill = header_fill
+    ws.freeze_panes = 'A2'
+    ws.auto_filter.ref = ws.dimensions
+    for col, width in {'A': 10, 'B': 28, 'C': 18, 'D': 12, 'E': 22,
+                       'F': 18, 'G': 12, 'H': 12, 'I': 18, 'J': 20}.items():
+        ws.column_dimensions[col].width = width
+    out = BytesIO()
+    wb.save(out)
+    resp = HttpResponse(
+        out.getvalue(),
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    resp['Content-Disposition'] = 'attachment; filename="results.xlsx"'
+    return resp
+
+
+@staff_required
 def export_csv(request):
     cfg = Config.get()
     resp = HttpResponse(content_type='text/csv; charset=utf-8')
@@ -395,7 +499,7 @@ def export_csv(request):
     resp.write('\ufeff')
     w = csv.writer(resp)
     w.writerow(['rank', 'team', 'code', 'score', 'submitted_at', 'seconds_from_start', 'late', 'auto', 'by_admin', 'receipt'])
-    for i, s in enumerate(Submission.objects.select_related('team').order_by('-score', 'submitted_at'), 1):
+    for i, s in enumerate(Submission.objects.select_related('team').order_by('-score', 'submitted_at', 'team_id'), 1):
         sec = int((s.submitted_at - cfg.start_at).total_seconds()) if cfg.start_at else ''
         w.writerow([i, csv_safe(s.team.name), s.team.code, s.score, timezone.localtime(s.submitted_at).strftime('%Y-%m-%d %H:%M:%S'),
                     sec, int(s.is_late), int(s.auto), int(s.by_admin), s.receipt])

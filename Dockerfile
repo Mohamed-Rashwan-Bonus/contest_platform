@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONUTF8=1 \
     DEBUG=0 \
-    ALLOWED_HOSTS=*
+    ALLOWED_HOSTS=localhost,127.0.0.1
 
 WORKDIR /app
 
@@ -17,7 +17,7 @@ COPY . .
 
 # Collect static files at build time (no external network needed).
 # SECRET_KEY هنا لمرحلة البناء فقط؛ المفتاح الحقيقي يُمرَّر وقت التشغيل ولا يدخل الصورة.
-RUN SECRET_KEY=build-only-not-a-real-secret-key-0123456789 python manage.py collectstatic --noinput
+RUN ALLOW_SQLITE_PRODUCTION=1 SECRET_KEY=build-only-not-a-real-secret-key-0123456789 python manage.py collectstatic --noinput
 
 # تشغيل بمستخدم عادي بدل root (/data = مكان قاعدة البيانات، و.cache للـ cache)
 RUN useradd --system --create-home --uid 10001 app \

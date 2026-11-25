@@ -20,7 +20,8 @@ set "PYTHONIOENCODING=utf-8"
 
 REM ---------- environment ----------
 if "%DEBUG%"=="" set "DEBUG=0"
-if "%ALLOWED_HOSTS%"=="" set "ALLOWED_HOSTS=*"
+if "%ALLOWED_HOSTS%"=="" set "ALLOWED_HOSTS=localhost,127.0.0.1"
+if "%ALLOW_SQLITE_PRODUCTION%"=="" set "ALLOW_SQLITE_PRODUCTION=1"
 if "%PORT%"=="" set "PORT=8000"
 
 if not exist ".secret_key" (

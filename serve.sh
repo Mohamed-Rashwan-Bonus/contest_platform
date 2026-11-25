@@ -13,7 +13,8 @@ source .venv/bin/activate
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 
 export DEBUG="${DEBUG:-0}"
-export ALLOWED_HOSTS="${ALLOWED_HOSTS:-*}"
+export ALLOWED_HOSTS="${ALLOWED_HOSTS:-localhost,127.0.0.1}"
+export ALLOW_SQLITE_PRODUCTION="${ALLOW_SQLITE_PRODUCTION:-1}"
 export PORT="${PORT:-8000}"
 
 if [ -z "${SECRET_KEY:-}" ]; then
