@@ -3,10 +3,12 @@ from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from django.test import Client, TestCase
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
+from . import services as S
 from .models import Assignment, Config, Question, Submission, Team
+from .views import client_ip, csv_safe
 
 
 def post(c, url, data=None):
@@ -152,7 +154,124 @@ class SetupTests(Base):
         self.assertEqual(Team.objects.count(), 5)
         self.login()
         post(self.c, '/api/start')
-        post(a, '/api/admin/control', {'action': 'reset'})
+        r = post(a, '/api/admin/control', {'action': 'reset'})  # المسابقة جارية: لازم تأكيد صريح
+        self.assertEqual((r.status_code, r.json()['error']), (409, 'running_needs_confirm'))
+        self.assertEqual(Assignment.objects.count(), 10)
+        post(a, '/api/admin/control', {'action': 'reset', 'confirm': True})
         self.assertEqual(Assignment.objects.count(), 0)
         self.assertEqual(Config.get().status, 'not_started')
         self.assertEqual(a.get('/dashboard/teams.csv').status_code, 200)
+
+
+class AdminMixin:
+    def admin(self):
+        User.objects.create_user('boss', password='x', is_staff=True)
+        a = Client()
+        a.login(username='boss', password='x')
+        return a
+
+
+class PauseTests(AdminMixin, Base):
+    def test_pause_freezes_time_and_resume_extends_deadline(self):
+        a = self.admin()
+        self.cfg.start_at = timezone.now() - timedelta(minutes=10)
+        self.cfg.save()
+        before = S.global_end(Config.get())
+        post(a, '/api/admin/control', {'action': 'pause'})
+        cfg = Config.get()
+        self.assertEqual(cfg.status, 'paused')
+        # أثناء الإيقاف: المتبقي ثابت (النهاية تتحرك مع الساعة)
+        t1 = timezone.now() + timedelta(minutes=5)
+        self.assertGreaterEqual(S.global_end(cfg, t1), before + timedelta(minutes=4, seconds=59))
+        self.login()
+        self.assertEqual(self.c.get('/api/state').json()['phase'], 'paused')
+        # استئناف بعد 5 دقايق: النهاية تتأخر 5 دقايق بالظبط
+        cfg.paused_at = timezone.now() - timedelta(minutes=5)
+        cfg.save()
+        post(a, '/api/admin/control', {'action': 'resume'})
+        cfg = Config.get()
+        self.assertEqual((cfg.status, cfg.paused_at), ('active', None))
+        self.assertAlmostEqual(cfg.paused_seconds, 300, delta=2)
+        self.assertAlmostEqual((S.global_end(cfg) - before).total_seconds(), 300, delta=2)
+
+    def test_pause_resume_state_guards(self):
+        a = self.admin()
+        self.assertEqual(post(a, '/api/admin/control', {'action': 'resume'}).status_code, 409)
+        Config.objects.update(status='not_started')
+        self.assertEqual(post(a, '/api/admin/control', {'action': 'pause'}).status_code, 409)
+
+
+class RobustnessTests(AdminMixin, Base):
+    def test_bad_admin_numbers_return_400_not_500(self):
+        a = self.admin()
+        for payload in ({'action': 'settings', 'duration': 'abc'}, {'action': 'settings', 'grace': []},
+                        {'action': 'extend', 'team_id': self.team.pk, 'minutes': 'x'},
+                        {'action': 'settings', 'per_team': None}):
+            self.assertEqual(post(a, '/api/admin/control', payload).status_code, 400, payload)
+
+    def test_extend_cannot_be_negative(self):
+        a = self.admin()
+        r = post(a, '/api/admin/control', {'action': 'extend', 'team_id': self.team.pk, 'minutes': -30})
+        self.assertEqual(r.status_code, 400)
+        self.team.refresh_from_db()
+        self.assertEqual(self.team.extra_seconds, 0)  # لا يقصّر وقت الفريق
+
+    def test_json_list_body_does_not_crash(self):
+        r = self.c.post('/api/login', '[1,2]', content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_submit_without_start_at_is_409(self):
+        self.login()
+        post(self.c, '/api/start')
+        Config.objects.update(start_at=None)
+        self.assertEqual(post(self.c, '/api/submit', {'answers': {}}).status_code, 409)
+
+    def test_parallel_assignment_is_safe(self):
+        S.assign_questions(self.team, Config.get())
+        S.assign_questions(self.team, Config.get())  # الثاني لا يكرر ولا يرمي
+        self.assertEqual(self.team.assignments.count(), 10)
+
+    def test_import_dedupes_and_is_atomic(self):
+        csv_text = 'text,code,a,b,c,d,correct,category,difficulty\nس1,,1,2,3,4,B,x,2\nس1,,1,2,3,4,B,x,2\n'
+        self.assertEqual(S.import_questions_csv(csv_text), (1, []))
+        self.assertEqual(S.import_questions_csv(csv_text), (0, []))  # إعادة الرفع لا تكرر
+        self.assertEqual(Question.objects.filter(text='س1').count(), 1)
+
+    def test_csv_injection_is_neutralised(self):
+        self.assertEqual(csv_safe('=HYPERLINK("x")'), "'=HYPERLINK(\"x\")")
+        self.assertEqual(csv_safe('فريق عادي'), 'فريق عادي')
+        a = self.admin()
+        Team.objects.create(name='=1+1', code='EEEE-FFFF')
+        self.assertIn("'=1+1", a.get('/dashboard/teams.csv').content.decode('utf-8'))
+
+    def test_touch_does_not_write_every_request(self):
+        self.login()
+        t = Team.objects.get(pk=self.team.pk)
+        first = t.last_seen
+        self.c.get('/api/state')
+        self.assertEqual(Team.objects.get(pk=self.team.pk).last_seen, first)  # أقل من 30 ثانية: لا كتابة
+
+
+class ClientIpTests(TestCase):
+    def req(self, xff=None):
+        extra = {'REMOTE_ADDR': '10.0.0.1'}
+        if xff:
+            extra['HTTP_X_FORWARDED_FOR'] = xff
+        return RequestFactory().get('/', **extra)
+
+    @override_settings(NUM_PROXIES=0)
+    def test_direct_ignores_spoofed_header(self):
+        self.assertEqual(client_ip(self.req('6.6.6.6')), '10.0.0.1')
+
+    @override_settings(NUM_PROXIES=1)
+    def test_one_proxy_uses_value_added_by_proxy(self):
+        self.assertEqual(client_ip(self.req('6.6.6.6, 203.0.113.9')), '203.0.113.9')  # الأولى مزوَّرة من العميل
+        self.assertEqual(client_ip(self.req()), '10.0.0.1')
+
+
+class ThrottleTests(Base):
+    @override_settings(LOGIN_FAIL_LIMIT=3)
+    def test_login_throttle_kicks_in(self):
+        for _ in range(3):
+            self.assertEqual(self.login(code='ZZZZ-ZZZZ').status_code, 400)
+        self.assertEqual(self.login(code='ZZZZ-ZZZZ').status_code, 429)

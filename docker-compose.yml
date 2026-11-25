@@ -7,10 +7,15 @@ services:
       - "8000:8000"
     environment:
       DEBUG: "0"
-      # IMPORTANT: replace with a long random string before real use
-      SECRET_KEY: "${SECRET_KEY:-change-me-to-a-long-random-string}"
+      # REQUIRED: long random string (32+ chars). The app refuses to start with a weak key.
+      # Generate: python -c "import secrets;print(secrets.token_urlsafe(48))"
+      SECRET_KEY: "${SECRET_KEY:?set SECRET_KEY in your environment or .env}"
       ALLOWED_HOSTS: "${ALLOWED_HOSTS:-*}"
       CSRF_TRUSTED_ORIGINS: "${CSRF_TRUSTED_ORIGINS:-}"
+      # 1 if behind a single reverse proxy (nginx/Caddy/Traefik): lets the app read the real client IP. 0 = direct.
+      NUM_PROXIES: "${NUM_PROXIES:-0}"
+      # Set to 1 ONLY when the site is served over https (enables Secure cookies).
+      HTTPS: "${HTTPS:-0}"
       DB_PATH: /data/db.sqlite3
     volumes:
       - contest_data:/data

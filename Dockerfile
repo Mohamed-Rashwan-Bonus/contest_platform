@@ -15,10 +15,20 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Collect static files at build time (no external network needed)
-RUN python manage.py collectstatic --noinput
+# Collect static files at build time (no external network needed).
+# SECRET_KEY هنا لمرحلة البناء فقط؛ المفتاح الحقيقي يُمرَّر وقت التشغيل ولا يدخل الصورة.
+RUN SECRET_KEY=build-only-not-a-real-secret-key-0123456789 python manage.py collectstatic --noinput
+
+# تشغيل بمستخدم عادي بدل root (/data = مكان قاعدة البيانات، و.cache للـ cache)
+RUN useradd --system --create-home --uid 10001 app \
+    && mkdir -p /data /app/.cache \
+    && chown -R app:app /app /data
+USER app
 
 EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/leaderboard', timeout=4).status == 200 else 1)"
 
 # Migrate on start, then serve with waitress (works on Windows/Linux, no gunicorn needed)
 CMD ["sh", "-c", "python manage.py migrate --noinput && waitress-serve --listen=0.0.0.0:8000 --threads=8 contest.wsgi:application"]

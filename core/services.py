@@ -29,15 +29,19 @@ def log(actor, action, detail=''):
     ActivityLog.objects.create(actor=str(actor)[:80], action=action, detail=detail[:300])
 
 
-def global_end(cfg):
+def global_end(cfg, now=None):
+    """نهاية المسابقة. الإيقاف المؤقت يجمّد الوقت: كل ثانية توقف تُضاف للنهاية."""
     if not cfg.start_at:
         return None
-    scheduled = cfg.start_at + timedelta(minutes=cfg.duration_minutes)
+    paused = cfg.paused_seconds
+    if cfg.paused_at:  # إيقاف جارٍ الآن: النهاية تتحرك مع الساعة فيبقى المتبقي ثابتًا
+        paused += max(0, int(((now or timezone.now()) - cfg.paused_at).total_seconds()))
+    scheduled = cfg.start_at + timedelta(minutes=cfg.duration_minutes, seconds=paused)
     return min(cfg.ended_at, scheduled) if cfg.ended_at else scheduled
 
 
-def team_end(cfg, team):
-    g = global_end(cfg)
+def team_end(cfg, team, now=None):
+    g = global_end(cfg, now)
     return g + timedelta(seconds=team.extra_seconds) if g else None
 
 
@@ -48,7 +52,7 @@ def phase(cfg, team=None, now=None):
         return 'waiting'
     if cfg.status == 'paused':
         return 'paused'
-    end = team_end(cfg, team) if team else global_end(cfg)
+    end = team_end(cfg, team, now) if team else global_end(cfg, now)
     if cfg.status == 'ended' or now >= end:
         return 'closed'
     return 'running'
@@ -56,29 +60,32 @@ def phase(cfg, team=None, now=None):
 
 def assign_questions(team, cfg):
     """توزيع ثابت: متوازن حسب الصعوبة وأقل الأسئلة استخدامًا أولًا، ثم يتثبت ولا يتغير."""
-    with transaction.atomic():
-        if team.assignments.exists():
-            return
-        usage = {r['question_id']: r['c'] for r in
-                 Assignment.objects.values('question_id').annotate(c=Count('id'))}
-        qs = list(Question.objects.filter(is_active=True))
-        n = min(cfg.questions_per_team, len(qs))  # لو الأسئلة أقل من المطلوب نستخدم المتاح
-        if n == 0:
-            raise ValueError('not enough questions')
-        rnd = random.SystemRandom()
-        rnd.shuffle(qs)
-        qs.sort(key=lambda q: usage.get(q.id, 0))
-        hard = n // 5
-        easy = (n - hard + 1) // 2
-        want = {1: easy, 2: n - hard - easy, 3: hard}
-        chosen = []
-        for d, k in want.items():
-            chosen += [q for q in qs if q.difficulty == d][:k]
-        if len(chosen) < n:
-            chosen += [q for q in qs if q not in chosen][:n - len(chosen)]
-        rnd.shuffle(chosen)
-        Assignment.objects.bulk_create(
-            [Assignment(team=team, question=q, position=i) for i, q in enumerate(chosen)])
+    try:
+        with transaction.atomic():
+            if team.assignments.exists():
+                return
+            usage = {r['question_id']: r['c'] for r in
+                     Assignment.objects.values('question_id').annotate(c=Count('id'))}
+            qs = list(Question.objects.filter(is_active=True))
+            n = min(cfg.questions_per_team, len(qs))  # لو الأسئلة أقل من المطلوب نستخدم المتاح
+            if n == 0:
+                raise ValueError('not enough questions')
+            rnd = random.SystemRandom()
+            rnd.shuffle(qs)
+            qs.sort(key=lambda q: usage.get(q.id, 0))
+            hard = n // 5
+            easy = (n - hard + 1) // 2
+            want = {1: easy, 2: n - hard - easy, 3: hard}
+            chosen = []
+            for d, k in want.items():
+                chosen += [q for q in qs if q.difficulty == d][:k]
+            if len(chosen) < n:
+                chosen += [q for q in qs if q not in chosen][:n - len(chosen)]
+            rnd.shuffle(chosen)
+            Assignment.objects.bulk_create(
+                [Assignment(team=team, question=q, position=i) for i, q in enumerate(chosen)])
+    except IntegrityError:
+        pass  # طلب متوازي (ضغطتين على "ابدأ") وزّع الأسئلة قبلنا: التوزيع الموجود هو المعتمد
 
 
 def clean_answers(team, answers):
@@ -132,16 +139,20 @@ def leaderboard(force=False):
 
 
 def import_questions_csv(text):
-    """يستورد أسئلة من نص CSV: text,code,a,b,c,d,correct,category,difficulty"""
+    """يستورد أسئلة من نص CSV: text,code,a,b,c,d,correct,category,difficulty
+    الاستيراد كله أو لا شيء (atomic)، والسؤال المطابق تمامًا لسؤال موجود يُتخطّى فلا يتكرر عند إعادة الرفع."""
     import csv
     import io
     rd = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
     cols = {(f or '').strip().lower() for f in (rd.fieldnames or [])}
     if not {'text', 'a', 'b', 'c', 'd', 'correct'} <= cols:
         raise ValueError('missing_columns')
-    n, bad = 0, []
+    sig = lambda t, c, a, b, cc, d, k: (t, c, a, b, cc, d, k)  # noqa: E731
+    seen = {sig(q.text, q.code, q.option_a, q.option_b, q.option_c, q.option_d, q.correct)
+            for q in Question.objects.all()}
+    new, bad = [], []
     for i, r in enumerate(rd, 2):
-        r = {(k or '').strip().lower(): (v or '').strip() for k, v in r.items()}
+        r = {(k or '').strip().lower(): (v or '').strip() for k, v in r.items() if k is not None}
         c = r.get('correct', '').upper()
         if c in ('1', '2', '3', '4'):
             c = 'ABCD'[int(c) - 1]
@@ -152,11 +163,16 @@ def import_questions_csv(text):
             d = min(3, max(1, int(r.get('difficulty') or 1)))
         except ValueError:
             d = 1
-        Question.objects.create(text=r['text'], code=r.get('code', ''), option_a=r['a'], option_b=r['b'],
-                                option_c=r['c'], option_d=r['d'], correct=c,
-                                category=r.get('category', ''), difficulty=d)
-        n += 1
-    return n, bad
+        key = sig(r['text'], r.get('code', ''), r.get('a', ''), r.get('b', ''), r.get('c', ''), r.get('d', ''), c)
+        if key in seen:
+            continue
+        seen.add(key)
+        new.append(Question(text=r['text'], code=r.get('code', ''), option_a=r['a'], option_b=r['b'],
+                            option_c=r['c'], option_d=r['d'], correct=c,
+                            category=r.get('category', ''), difficulty=d))
+    with transaction.atomic():
+        Question.objects.bulk_create(new)
+    return len(new), bad
 
 
 def create_teams(names=None, count=0):

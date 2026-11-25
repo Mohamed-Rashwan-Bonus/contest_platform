@@ -1,9 +1,10 @@
 from datetime import timedelta
 import csv
 import json
+import secrets
 from functools import wraps
 
-from django.contrib.admin.views.decorators import staff_member_required  # noqa: F401
+from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Avg
 from django.http import HttpResponse, JsonResponse
@@ -19,14 +20,47 @@ from .models import ActivityLog, Assignment, Config, Draft, Question, Submission
 
 def body(request):
     try:
-        return json.loads(request.body or '{}')
+        data = json.loads(request.body or '{}')
     except ValueError:
         return {}
+    return data if isinstance(data, dict) else {}
+
+
+def num(b, key, lo, hi=None, default=None, strict=False):
+    """يقرأ رقمًا صحيحًا من JSON ويقيّده بين lo و hi. يرفع ValueError لو القيمة ليست رقمًا
+    (أو أقل من lo لما strict=True بدل التقريب الصامت)."""
+    v = b.get(key, default)
+    if isinstance(v, bool) or v in (None, ''):
+        raise ValueError(key)
+    v = int(v)
+    if strict and v < lo:
+        raise ValueError(key)
+    return max(lo, v if hi is None else min(v, hi))
+
+
+def csv_safe(v):
+    """يمنع CSV/Formula injection عند فتح الملف في Excel."""
+    v = '' if v is None else str(v)
+    return "'" + v if v[:1] in ('=', '+', '-', '@', '\t', '\r') else v
 
 
 def client_ip(request):
+    """عنوان العميل. X-Forwarded-For يُزوَّر بسهولة، فلا نقرأه إلا خلف NUM_PROXIES من الـ proxies الموثوقة،
+    ونأخذ القيمة التي أضافها آخر proxy موثوق (من اليمين) لا التي كتبها العميل."""
+    n = settings.NUM_PROXIES
     xff = request.META.get('HTTP_X_FORWARDED_FOR')
-    return (xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR')) or None
+    if n and xff:
+        parts = [x.strip() for x in xff.split(',') if x.strip()]
+        if parts:
+            return parts[max(0, len(parts) - n)]
+    return request.META.get('REMOTE_ADDR') or None
+
+
+def touch(team, now=None, every=30):
+    """يحدّث last_seen كل 30 ثانية فقط (بدل كل طلب) لتخفيف الكتابة على SQLite."""
+    now = now or timezone.now()
+    if not team.last_seen or (now - team.last_seen).total_seconds() >= every:
+        Team.objects.filter(pk=team.pk).update(last_seen=now)
 
 
 def team_required(fn):
@@ -91,7 +125,7 @@ def dashboard(request):
 def login_view(request):
     ip = client_ip(request)
     tkey = 'fail:%s' % ip
-    if cache.get(tkey, 0) >= 100:
+    if cache.get(tkey, 0) >= settings.LOGIN_FAIL_LIMIT:
         return JsonResponse({'error': 'throttled'}, status=429)
     code = str(body(request).get('code', '')).strip().upper().replace(' ', '')
     if code and '-' not in code and len(code) == 8:
@@ -101,7 +135,6 @@ def login_view(request):
         cache.set(tkey, cache.get(tkey, 0) + 1, 300)
         return JsonResponse({'error': 'bad_code'}, status=400)
     # جلسة واحدة نشطة: الدخول من جهاز آخر يلغي الجلسة السابقة
-    import secrets
     team.session_token = secrets.token_hex(16)
     team.last_seen = timezone.now()
     team.save(update_fields=['session_token', 'last_seen'])
@@ -115,7 +148,7 @@ def login_view(request):
 @team_required
 @soft
 def state_view(request):
-    Team.objects.filter(pk=request.team.pk).update(last_seen=timezone.now())
+    touch(request.team)
     return JsonResponse(state_payload(request.team, Config.get()))
 
 
@@ -148,12 +181,12 @@ def start_view(request):
 def draft_view(request):
     team, cfg = request.team, Config.get()
     now = timezone.now()
-    end = S.team_end(cfg, team)
+    end = S.team_end(cfg, team, now)
     if Submission.objects.filter(team=team).exists() or not team.assignments.exists() or \
             not end or now > end + timedelta(seconds=cfg.grace_seconds):
         return JsonResponse({'ok': False})
     Draft.objects.update_or_create(team=team, defaults={'answers': S.clean_answers(team, body(request).get('answers'))})
-    Team.objects.filter(pk=team.pk).update(last_seen=now)
+    touch(team, now)
     return JsonResponse({'ok': True})
 
 
@@ -168,7 +201,9 @@ def submit_view(request):
         return JsonResponse({'error': 'not_started'}, status=409)
     b = body(request)
     now = timezone.now()
-    end = S.team_end(cfg, team)
+    end = S.team_end(cfg, team, now)
+    if not end:
+        return JsonResponse({'error': 'not_started'}, status=409)
     if now > end + timedelta(seconds=cfg.grace_seconds):
         return JsonResponse({'error': 'closed'}, status=403)
     sub, created = S.make_submission(team, b.get('answers'), auto=bool(b.get('auto')),
@@ -206,7 +241,7 @@ def admin_overview(request):
     return JsonResponse({
         'server_time': S.ms(now),
         'config': {'title': cfg.title, 'status': cfg.status, 'phase': S.phase(cfg, None, now),
-                   'start_at': S.ms(cfg.start_at), 'ends_at': S.ms(S.global_end(cfg)),
+                   'start_at': S.ms(cfg.start_at), 'ends_at': S.ms(S.global_end(cfg, now)),
                    'duration': cfg.duration_minutes, 'grace': cfg.grace_seconds,
                    'published': cfg.leaderboard_published, 'per_team': cfg.questions_per_team},
         'bank': {'total': Question.objects.filter(is_active=True).count(),
@@ -224,6 +259,13 @@ def admin_overview(request):
 @require_POST
 @staff_required
 def admin_control(request):
+    try:
+        return _admin_control(request)
+    except (ValueError, TypeError):
+        return JsonResponse({'error': 'bad_value'}, status=400)
+
+
+def _admin_control(request):
     b = body(request)
     act = b.get('action')
     cfg = Config.get()
@@ -232,8 +274,9 @@ def admin_control(request):
     detail = ''
     if act == 'start_now':
         if b.get('duration'):
-            cfg.duration_minutes = max(1, int(b['duration']))
+            cfg.duration_minutes = num(b, 'duration', 1, 1440)
         cfg.status, cfg.start_at, cfg.ended_at = 'active', now, None
+        cfg.paused_at, cfg.paused_seconds = None, 0
         detail = '%s min' % cfg.duration_minutes
     elif act == 'import_questions':
         try:
@@ -244,28 +287,41 @@ def admin_control(request):
         return JsonResponse({'ok': True, 'imported': n, 'bad_rows': bad})
     elif act == 'make_teams':
         names = [x for x in str(b.get('names', '')).splitlines() if x.strip()]
-        count = max(0, min(int(b.get('count') or 0), 1000))
+        count = num(b, 'count', 0, 1000, default=0) if b.get('count') else 0
         if not names and not count:
             return JsonResponse({'error': 'empty'}, status=400)
         made = S.create_teams(names, count)
         S.log(who, act, '%d teams' % len(made))
         return JsonResponse({'ok': True, 'created': len(made)})
     elif act == 'reset':
+        end = S.global_end(cfg, now)
+        if cfg.status in ('active', 'paused') and end and now < end and b.get('confirm') is not True:
+            return JsonResponse({'error': 'running_needs_confirm'}, status=409)  # المسابقة جارية: لا حذف بدون تأكيد صريح
         Submission.objects.all().delete(); Draft.objects.all().delete(); Assignment.objects.all().delete()
         Team.objects.update(started_at=None, extra_seconds=0)
         cfg.status, cfg.ended_at, cfg.start_at, cfg.leaderboard_published = 'not_started', None, None, False
+        cfg.paused_at, cfg.paused_seconds = None, 0
         cache.delete('lb')
         detail = 'reset competition data'
     elif act == 'activate':
         if not cfg.start_at:
             return JsonResponse({'error': 'set_start_first'}, status=400)
         cfg.status, cfg.ended_at = 'active', None
+        cfg.paused_at, cfg.paused_seconds = None, 0
     elif act == 'pause':
+        # الإيقاف يجمّد الوقت: النهاية تتأخر بقدر مدة الإيقاف (انظر services.global_end)
+        if cfg.status != 'active':
+            return JsonResponse({'error': 'not_running'}, status=409)
         cfg.status = 'paused'
+        cfg.paused_at = max(now, cfg.start_at) if cfg.start_at else now
     elif act == 'resume':
-        cfg.status = 'active'
+        if cfg.status != 'paused':
+            return JsonResponse({'error': 'not_paused'}, status=409)
+        if cfg.paused_at:
+            cfg.paused_seconds += max(0, int((now - cfg.paused_at).total_seconds()))
+        cfg.status, cfg.paused_at = 'active', None
     elif act == 'end':
-        cfg.status, cfg.ended_at = 'ended', now
+        cfg.status, cfg.ended_at, cfg.paused_at = 'ended', now, None
     elif act in ('publish', 'unpublish'):
         cfg.leaderboard_published = act == 'publish'
         cache.delete('lb')
@@ -275,11 +331,11 @@ def admin_control(request):
         if 'title' in b:
             cfg.title = str(b['title'])[:120]
         if 'duration' in b:
-            cfg.duration_minutes = max(1, int(b['duration']))
+            cfg.duration_minutes = num(b, 'duration', 1, 1440)
         if 'per_team' in b:
-            cfg.questions_per_team = max(1, int(b['per_team']))
+            cfg.questions_per_team = num(b, 'per_team', 1, 200)
         if 'grace' in b:
-            cfg.grace_seconds = max(0, int(b['grace']))
+            cfg.grace_seconds = num(b, 'grace', 0, 3600)
         if 'start_at' in b:
             dt = parse_datetime(b['start_at']) if b['start_at'] else None
             if dt and timezone.is_naive(dt):
@@ -290,9 +346,10 @@ def admin_control(request):
         t = Team.objects.filter(pk=b.get('team_id')).first()
         if not t:
             return JsonResponse({'error': 'no_team'}, status=404)
-        t.extra_seconds += int(b.get('minutes', 5)) * 60
+        minutes = num(b, 'minutes', 1, 240, default=5, strict=True)  # موجب فقط: التمديد لا يقصّر وقت الفريق
+        t.extra_seconds += minutes * 60
         t.save(update_fields=['extra_seconds'])
-        detail = '%s +%s min' % (t.name, b.get('minutes', 5))
+        detail = '%s +%s min' % (t.name, minutes)
     elif act == 'accept_draft':
         t = Team.objects.filter(pk=b.get('team_id')).first()
         d = Draft.objects.filter(team=t).first() if t else None
@@ -315,7 +372,7 @@ def teams_csv(request):
     w = csv.writer(resp)
     w.writerow(['team', 'code'])
     for t in Team.objects.all().order_by('name'):
-        w.writerow([t.name, t.code])
+        w.writerow([csv_safe(t.name), t.code])
     return resp
 
 
@@ -340,6 +397,6 @@ def export_csv(request):
     w.writerow(['rank', 'team', 'code', 'score', 'submitted_at', 'seconds_from_start', 'late', 'auto', 'by_admin', 'receipt'])
     for i, s in enumerate(Submission.objects.select_related('team').order_by('-score', 'submitted_at'), 1):
         sec = int((s.submitted_at - cfg.start_at).total_seconds()) if cfg.start_at else ''
-        w.writerow([i, s.team.name, s.team.code, s.score, timezone.localtime(s.submitted_at).strftime('%Y-%m-%d %H:%M:%S'),
+        w.writerow([i, csv_safe(s.team.name), s.team.code, s.score, timezone.localtime(s.submitted_at).strftime('%Y-%m-%d %H:%M:%S'),
                     sec, int(s.is_late), int(s.auto), int(s.by_admin), s.receipt])
     return resp
