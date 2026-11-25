@@ -36,7 +36,7 @@ class Question(models.Model):
     correct = models.CharField('الإجابة الصحيحة', max_length=1, choices=[(c, c) for c in 'ABCD'])
     category = models.CharField('التصنيف', max_length=60, blank=True)
     difficulty = models.PositiveSmallIntegerField('الصعوبة', choices=DIFF, default=1)
-    is_active = models.BooleanField('مفعل', default=True)
+    is_active = models.BooleanField('مفعّل', default=True)
 
     class Meta:
         verbose_name = 'سؤال'
@@ -58,10 +58,10 @@ class Team(models.Model):
     name = models.CharField('اسم الفريق', max_length=120)
     code = models.CharField('كود الدخول', max_length=16, unique=True)
     members = models.TextField('الأعضاء', blank=True)
-    is_active = models.BooleanField('مفعل', default=True)
+    is_active = models.BooleanField('مفعّل', default=True)
     session_token = models.CharField(max_length=40, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
-    extra_seconds = models.IntegerField('وقت ضافي (ثانية)', default=0)
+    extra_seconds = models.IntegerField('وقت إضافي (ثانية)', default=0)
     last_seen = models.DateTimeField(null=True, blank=True)
 
     class Meta:
