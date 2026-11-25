@@ -6,7 +6,7 @@ const pad = n => String(n).padStart(2, '0');
 const fmt = s => (s >= 3600 ? pad(Math.floor(s / 3600)) + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60);
 const cookie = n => (document.cookie.match('(?:^|; )' + n + '=([^;]*)') || [])[1] || '';
 
-// تخزين محلي (IndexedDB مع بديل localStorage)
+// ---------- تخزين محلي (IndexedDB مع بديل localStorage) ----------
 const store = {
   db: null,
   async init() {
@@ -28,7 +28,7 @@ const store = {
   },
 };
 
-// شبكة
+// ---------- شبكة ----------
 let online = true;
 function setConn(ok) {
   online = ok;
@@ -48,7 +48,7 @@ async function api(path, data) {
   finally { clearTimeout(to); }
 }
 
-// حالة
+// ---------- حالة ----------
 let S = {}, offset = 0, Q = [], A = {}, M = {}, cur = 0, key = '', dirty = false, submitted = null, timerOn = false, autoDone = false;
 const now = () => Date.now() + offset;
 function screen(id) {
@@ -62,7 +62,7 @@ function applyState(st) {
 }
 async function persist() { await store.set(key, { A, M, cur }); dirty = true; }
 
-// تسجيل الدخول
+// ---------- تسجيل الدخول ----------
 $('#btn-login').onclick = login;
 $('#code').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
 async function login() {
@@ -72,13 +72,13 @@ async function login() {
   $('#btn-login').disabled = false;
   const er = $('#login-err');
   if (r.error) {
-    er.textContent = r.error === 'bad_code' ? 'الكود غير صحيح، راجع الكود وحاول مرة أخرى.' : r.error === 'throttled' ? 'محاولات كثيرة، انتظر قليلا.' : 'تعذر الاتصال بالخادم، تأكد من الإنترنت وتحاول مرة أخرى.';
+    er.textContent = r.error === 'bad_code' ? 'الكود غير صحيح، راجع الكود وحاول مرة أخرى.' : r.error === 'throttled' ? 'محاولات كثيرة، انتظر قليلًا.' : 'تعذر الاتصال بالخادم، تأكد من الإنترنت وحاول مرة أخرى.';
     er.classList.remove('hide'); return;
   }
   er.classList.add('hide'); applyState(r); route();
 }
 
-// التوجيه
+// ---------- التوجيه ----------
 async function route() {
   if (S.submitted) return showReceipt(S.submitted.receipt);
   if (S.started || S.phase === 'running') return enterQuiz();
@@ -88,7 +88,7 @@ async function route() {
 function closedScreen(why) {
   const bad = why === 'no_questions';
   $('#c-h').textContent = bad ? 'لا توجد أسئلة جاهزة' : 'انتهى وقت المسابقة';
-  $('#c-p').textContent = bad ? 'لم يتم تجهيز بنك الأسئلة بعد. أبلغ المنظمين، ثم أعت تحميل الصفحة.' : 'لم يتم تسجيل تسليم لفريقك. تواصل مع المنظمين.';
+  $('#c-p').textContent = bad ? 'لم يتم تجهيز بنك الأسئلة بعد. أبلغ المنظمين، ثم أعد تحميل الصفحة.' : 'لم يتم تسجيل تسليم لفريقك. تواصل مع المنظمين.';
   screen('closed');
 }
 async function waitRoom() {
@@ -97,7 +97,7 @@ async function waitRoom() {
   let jitter = Math.random() * 2500, polled = 0;
   while (document.querySelector('#s-wait.on')) {
     const left = S.start_at ? Math.max(0, Math.ceil((S.start_at - now()) / 1000)) : null;
-    $('#w-cd').textContent = S.phase === 'paused' ? 'متوقفة مؤقتا' : left === null ? 'بانتظار المنظمين' : fmt(left);
+    $('#w-cd').textContent = S.phase === 'paused' ? 'متوقفة مؤقتًا' : left === null ? 'بانتظار المنظمين' : fmt(left);
     if (left === 0 || left === null || S.phase === 'paused') {
       if (Date.now() - polled > (left === 0 ? 1500 : 5000)) {
         polled = Date.now();
@@ -112,11 +112,11 @@ async function waitRoom() {
 function sessionLost(why) {
   screen('login');
   const er = $('#login-err');
-  er.textContent = why === 'replaced' ? 'تم فتح حسابك من جهاز آخر. أدخل الكود لاستعادة الجلسة، وإجاباتك محفوظة.' : 'انتهت الجلسة. أدخل الكود مرة أخرى، وإجاباتك محفوظة على جهازك.';
+  er.textContent = why === 'replaced' ? 'تم فتح حسابك من جهاز آخر. أدخل الكود لاستعادة الجلسة، وإجاباتك محفوظة.' : 'انتهت الجلسة. أدخل الكود مرة أخرى، وإجاباتك محفوظة.';
   er.classList.remove('hide');
 }
 
-// المسابقة
+// ---------- المسابقة ----------
 async function enterQuiz() {
   let r = await api('/api/start', {});
   for (let n = 0; r.error === 'network' && n < 5; n++) { await sleep(1500); r = await api('/api/start', {}); }
@@ -142,7 +142,7 @@ function drawQ() {
     const s = document.createElement('span'); s.dir = 'auto'; s.textContent = t;
     b.append(l, s); b.onclick = () => { A[q.id] = k; persist(); drawQ(); }; o.append(b);
   });
-  $('#mk').classList.toggle('on', !!M[q.id]); $('#mk').textContent = M[q.id] ? 'معلم للمراجعة ✓' : 'علم للمراجعة';
+  $('#mk').classList.toggle('on', !!M[q.id]); $('#mk').textContent = M[q.id] ? 'معلّم للمراجعة ✓' : 'علّم للمراجعة';
   const g = $('#gr'); g.innerHTML = '';
   Q.forEach((x, n) => {
     const b = document.createElement('button'); b.textContent = n + 1;
@@ -173,12 +173,12 @@ async function backupLoop() {
   }
 }
 
-// المراجعة والتسليم
+// ---------- المراجعة والتسليم ----------
 $('#go-review').onclick = review;
 $('#rv-back').onclick = () => screen('quiz');
 function review() {
   const un = Q.filter(q => A[q.id] == null).length, mk = Q.filter(q => M[q.id]).length;
-  $('#rv-sum').textContent = 'أجبت على ' + (Q.length - un) + ' من ' + Q.length + (un ? ' ، وبقي ' + un + ' بدون إجابة' : '') + (mk ? ' ، و' + mk + ' معلمة للمراجعة' : '') + '.';
+  $('#rv-sum').textContent = 'أجبت على ' + (Q.length - un) + ' من ' + Q.length + (un ? ' ، وبقي ' + un + ' بدون إجابة' : '') + (mk ? ' ، و' + mk + ' معلّمة للمراجعة' : '') + '.';
   const ul = $('#rv'); ul.innerHTML = '';
   Q.forEach((q, n) => {
     const li = document.createElement('li');
@@ -192,7 +192,7 @@ function review() {
   });
   $('#rv-note').classList.remove('hide'); screen('review');
 }
-$('#rv-submit').onclick = () => { if (confirm('تأكيد التسليم النهائيؿ لا يمكن التعديل بعده.')) sendSubmit(false); };
+$('#rv-submit').onclick = () => { if (confirm('تأكيد التسليم النهائي؟ لا يمكن التعديل بعده.')) sendSubmit(false); };
 $('#r-retry').onclick = () => sendSubmit(false);
 
 let sending = false;
@@ -211,19 +211,19 @@ function setReceipt(mode, n) {
   const T = $('#r-tick'), H = $('#r-h'), P = $('#r-p');
   $('#r-rc').classList.add('hide'); $('#r-retry').classList.add('hide');
   T.style.background = '#e8eefb'; T.style.color = '#1B3A7A'; T.textContent = '…';
-  if (mode === 'sending') { H.textContent = 'جاري الإرسال'; P.textContent = 'لا تغلق الصفحة حتى يظهر رقم الإيصال.'; }
-  if (mode === 'retry') { H.textContent = 'تعذر الإرسال، نعيد المحاولة'; P.textContent = 'المحاولة رقم ' + n + '. إجاباتك محفوظة على جهازك ولن تﻀﻴﻊ، تأكد من الاتصال بالشبكة.'; }
-  if (mode === 'closed') { T.style.background = '#fde4e4'; T.style.color = '#a02727'; T.textContent = '!'; H.textContent = 'انتهى وقت التسليم'; P.textContent = 'تواصل مع المنظمين فورا وأخبرهم باسم فريقك، إجاباتك محفوظة.'; }
-  if (mode === 'auth') { T.textContent = '!'; H.textContent = 'انتهى الجلسة'; P.textContent = 'أعد الدخول بكود الفريق ثم أعد التسليم. إجاباتك محفوظة على جهازك.'; $('#r-retry').classList.remove('hide'); }
+  if (mode === 'sending') { H.textContent = 'جاري الإرسال'; P.textContent = 'لا تُغلق الصفحة حتى يظهر رقم الإيصال.'; }
+  if (mode === 'retry') { H.textContent = 'تعذر الإرسال، نعيد المحاولة'; P.textContent = 'المحاولة رقم ' + n + '. إجاباتك محفوظة على جهازك ولن تضيع، تأكد من الاتصال بالشبكة.'; }
+  if (mode === 'closed') { T.style.background = '#fde4e4'; T.style.color = '#a02727'; T.textContent = '!'; H.textContent = 'انتهى وقت التسليم'; P.textContent = 'تواصل مع المنظمين فورًا وأخبرهم باسم فريقك، إجاباتك محفوظة.'; }
+  if (mode === 'auth') { T.textContent = '!'; H.textContent = 'انتهت الجلسة'; P.textContent = 'أعد الدخول بكود الفريق ثم أعد التسليم. إجاباتك محفوظة على جهازك.'; $('#r-retry').classList.remove('hide'); }
 }
 function showReceipt(code) {
   submitted = code; screen('receipt');
   const T = $('#r-tick'); T.style.background = '#dcf3e4'; T.style.color = '#1b7a45'; T.textContent = '✓';
-  $('#r-h').textContent = 'تم اسلام إجاباتك'; $('#r-p').textContent = 'يمكنك إغلاق الصفحة الآن. ستظهر النتائج في صفحة الترتيب عند نشرها.';
+  $('#r-h').textContent = 'تم استلام إجاباتك'; $('#r-p').textContent = 'يمكنك إغلاق الصفحة الآن. ستظهر النتائج في صفحة الترتيب عند نشرها.';
   $('#r-code').textContent = code; $('#r-rc').classList.remove('hide'); $('#r-retry').classList.add('hide');
 }
 
-// الترتيب
+// ---------- الترتيب ----------
 let rows = [];
 $('#nav-rank').onclick = () => { screen('rank'); loadRank(); };
 $('#nav-main').onclick = () => { if (S.team) route(); else screen('login'); };
@@ -254,7 +254,7 @@ function drawRows() {
 $('#sr').oninput = drawRows;
 setInterval(() => { if (document.querySelector('#s-rank.on')) loadRank(); }, 180000);
 
-// بدء التشغيل
+// ---------- بدء التشغيل ----------
 (async () => {
   await store.init();
   const st = await api('/api/state');
