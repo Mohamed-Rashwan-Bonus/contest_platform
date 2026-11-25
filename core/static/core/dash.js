@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const cookie = n => (document.cookie.match('(?:^|; )' + n + '=([^;]*)') || [])[1] || '';
 const pad = n => String(n).padStart(2, '0');
 const fmt = s => pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60);
-const PH = { waiting: 'لم تبدأ', running: 'جارية الآن', paused: 'متوقفة مؤقتا', closed: 'انتهت' };
+const PH = { waiting: 'لم تبدأ', running: 'جارية الآن', paused: 'متوقفة مؤقتًا', closed: 'انتهت' };
 let D = null, off = 0, filled = false;
 function el(t, c, x) { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
 async function call(data) {
@@ -38,7 +38,7 @@ function drawControl() {
   const wrap = el('div', 'hero-ctl'), left = el('div'), right = el('div', 'row');
   const ready = b.total > 0 && s.teams > 0;
   if (c.phase === 'running' || c.phase === 'paused') {
-    left.append(el('p', 'lab', c.phase === 'paused' ? 'المسابقة متوقفة مؤقتا' : 'المسابقة جارية، الوقت المتبقي'), Object.assign(el('div', 'big mono'), { id: 'rem' }));
+    left.append(el('p', 'lab', c.phase === 'paused' ? 'المسابقة متوقفة مؤقتًا' : 'المسابقة جارية، الوقت المتبقي'), Object.assign(el('div', 'big mono'), { id: 'rem' }));
     right.append(btn(c.status === 'paused' ? 'استئناف' : 'إيقاف مؤقت', act(c.status === 'paused' ? 'resume' : 'pause'), 'light'));
     right.append(btn('إنهاء المسابقة', act('end'), 'red', 'إنهاء المسابقة الآن للجميع؟'));
   } else if (c.phase === 'closed') {
@@ -48,7 +48,7 @@ function drawControl() {
     const a = el('a', 'btn sm light', 'تحميل النتائج (CSV)'); a.href = '/dashboard/export.csv'; a.style.textDecoration = 'none'; right.append(a);
   } else {
     const sched = c.status === 'active' && c.start_at;
-    left.append(el('p', 'lab', sched ? 'مجدولة' : 'جاهز للبدء؟'), el('h2', '', sched ? 'تبدأ ' + new Date(c.start_at).toLocaleString('ar-EG') : ready ? 'كل شيء جاهز' : 'أكمل الخطوات بالأسفل أولا'));
+    left.append(el('p', 'lab', sched ? 'مجدولة' : 'جاهز للبدء؟'), el('h2', '', sched ? 'تبدأ ' + new Date(c.start_at).toLocaleString('ar-EG') : ready ? 'كل شيء جاهز' : 'أكمل الخطوات بالأسفل أولًا'));
     const go = btn('ابدأ المسابقة الآن', async () => { await call({ action: 'settings', duration: +$('#s-dur').value, per_team: +$('#s-per').value }); call({ action: 'start_now' }); }, 'go', 'بدء المسابقة الآن لمدة ' + $('#s-dur').value + ' دقيقة؟');
     go.disabled = !ready; right.append(go);
     if (c.start_at && !sched) right.append(btn('تفعيل المسابقة المجدولة', act('activate'), 'light'));
