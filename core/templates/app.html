@@ -13,7 +13,7 @@
  <div class="logo">
   <img src="{% static 'core/logo-faculty.webp' %}" alt="شعار كلية علوم الحاسب وتقنية المعلومات" width="52" height="52" style="border-radius:50%">
   <img src="{% static 'core/logo-university.webp' %}" alt="شعار جامعة شرق بورسعيد الأهلية" width="52" height="52" style="border-radius:50%">
-  <div>كلية عللم الحاسب وتقنية المعلومات<small>جامعة شرق بورسعيد الأهلية</small></div>
+  <div>كلية علوم الحاسب وتقنية المعلومات<small>جامعة شرق بورسعيد الأهلية</small></div>
  </div>
  <nav class="pill" aria-label="التنقل"><button id="nav-main" class="on">المسابقة</button><button id="nav-rank">الترتيب</button></nav>
  <span class="right"><span class="conn" id="conn"><span class="dot"></span><span id="conn-t">متصل</span></span></span>
@@ -23,30 +23,30 @@
 <section id="s-login" class="screen on">
  <div class="lg">
   <div>
-   <span class="eyebrow">كلية عللم الحاسب وتقنى المعلومات</span>
+   <span class="eyebrow">كلية علوم الحاسب وتقنية المعلومات</span>
    <h1 id="title">{{ title }}</h1>
-   <p class="sub">أسئلة برمجة مختلفة لكك فريق، ووقت واحد، وترتيب مختاص بعد انتهاء المسابقة.</p>
-   <div class="chips"><span>أسئلة مختلفة لكك فريق</span><span>حفظ تلقائي لإجاباتك</span><span>تسلٍيم واحد فقط</span></div>
+   <p class="sub">أسئلة برمجة مختلفة لكل فريق، ووقت واحد، وترتيب مباشر بعد انتهاء المسابقة.</p>
+   <div class="chips"><span>أسئلة مختلفة لكل فريق</span><span>حفظ تلقائي لإجاباتك</span><span>تسليم واحد فقط</span></div>
   </div>
   <div class="card login">
-   <h3>ادخل إلى المسابقة</h3><p class="s">اكتب كود الفريق الذى اسلمته من المنظمين.</p>
+   <h3>ادخل إلى المسابقة</h3><p class="s">اكتب كود الفريق الذي استلمته من المنظمين.</p>
    <label for="code">كود الفريق</label>
    <input id="code" dir="ltr" style="text-align:left;font-size:20px;letter-spacing:.08em" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
    <button class="btn full" id="btn-login" style="margin-top:22px">دخول</button>
    <div class="msg err hide" id="login-err"></div>
-   <div class="hint"><span class="dot"></span>جلسة واحدة نشطة لكك فريق.</div>
+   <div class="hint"><span class="dot"></span>جلسة واحدة نشطة لكل فريق.</div>
   </div>
  </div>
 </section>
 
 <section id="s-wait" class="screen">
  <h1 style="font-size:clamp(40px,7vw,84px)">غرفة الانتظار</h1>
- <p class="sub">مرحبا ب <b id="w-team"></b>. ستبدأ المسابقة تلقائيا في الموعد المحدد، لا تغلق الصفحة.</p>
+ <p class="sub">مرحبًا <b id="w-team"></b>. ستبدأ المسابقة تلقائيًا في الموعد المحدد، لا تُغلق الصفحة.</p>
  <div class="cdbig" id="w-cd">--:--:--</div>
  <div class="meta" style="grid-template-columns:1fr 1fr 1fr">
-  <div><p class="lab">الأسئلى</p><p id="w-q">10 أسئلة مختلفة لفريقك</p></div>
-  <div><p class="lab">الحفظ</p><p>إجاباتك تحفظ على جهازك مع كل اختيببب، وترسل نهائيب عند التسلٍيم.</p></div>
-  <div><p class="lab">تنبيه</p><p>لت تفتح المسابقة مد جهازين. الجلم مرة واحدة فقط.</p></div>
+  <div><p class="lab">الأسئلة</p><p id="w-q">10 أسئلة مختلفة لفريقك</p></div>
+  <div><p class="lab">الحفظ</p><p>إجاباتك تُحفظ على جهازك مع كل اختيار، وتُرسل نهائيًا عند التسليم.</p></div>
+  <div><p class="lab">تنبيه</p><p>لا تفتح المسابقة من جهازين. التسليم مرة واحدة فقط.</p></div>
  </div>
 </section>
 
@@ -54,13 +54,13 @@
  <div class="qtop"><div class="timer" id="tm">--:--</div><div class="track"><div class="fill" id="fl"></div></div></div>
  <div class="qwrap">
   <div class="card q">
-   <div class="row" style="justify-content:space-between"><div class="qn" id="qn"></div><button class="mark" id="mk">علم للمراجعة</button></div>
+   <div class="row" style="justify-content:space-between"><div class="qn" id="qn"></div><button class="mark" id="mk">علّم للمراجعة</button></div>
    <h2 id="qt"></h2>
    <pre class="ed hide" id="qc"></pre>
    <div id="qo"></div>
    <div class="nav"><button class="btn light" id="pv">السابق</button><button class="btn" id="nx">التالي</button></div>
   </div>
-  <aside class="card side"><h4>أسئلتك</h4><div class="grid" id="gr"></div><div class="cnt" id="cnt"></div><button class="btn full" id="go-review">مراجع وتسلٍيم</button></aside>
+  <aside class="card side"><h4>أسئلتك</h4><div class="grid" id="gr"></div><div class="cnt" id="cnt"></div><button class="btn full" id="go-review">مراجعة وتسليم</button></aside>
  </div>
 </section>
 
@@ -68,8 +68,8 @@
  <h1 style="font-size:clamp(40px,7vw,84px)">المراجعة</h1>
  <p class="sub" id="rv-sum"></p>
  <div class="card" style="margin-top:28px"><ul class="rev" id="rv"></ul></div>
- <div class="row" style="margin-top:20px"><button class="btn light" id="rv-back">العودة للأسئى</button><button class="btn" id="rv-submit">تسلٍيم نهائي</button></div>
- <div class="msg hide" id="rv-note">بعد التسلٍيم لا يمكن تعديل الإجابات.</div>
+ <div class="row" style="margin-top:20px"><button class="btn light" id="rv-back">العودة للأسئلة</button><button class="btn" id="rv-submit">تسليم نهائي</button></div>
+ <div class="msg hide" id="rv-note">بعد التسليم لا يمكن تعديل الإجابات.</div>
 </section>
 
 <section id="s-receipt" class="screen">
@@ -88,7 +88,7 @@
 
 <section id="s-rank" class="screen">
  <h1 style="font-size:clamp(40px,7vw,84px);margin-bottom:0">الترتيب</h1>
- <div id="rk-off" class="card hide" style="margin-top:30px"><p style="margin:0">لم يتم نشر النتائتج بعد. تابع هذه الصفحة.</p></div>
+ <div id="rk-off" class="card hide" style="margin-top:30px"><p style="margin:0">لم يتم نشر النتائج بعد. تابع هذه الصفحة.</p></div>
  <div id="rk-on" class="hide">
   <div class="podium" id="podium"></div>
   <div class="card">
