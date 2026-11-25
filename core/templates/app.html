@@ -1,0 +1,104 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>{{ title }}</title>
+<link rel="icon" type="image/png" href="{% static 'core/logo-faculty-64.png' %}">
+<link rel="stylesheet" href="{% static 'core/app.css' %}">
+</head>
+<body>
+<header class="hd">
+ <div class="logo">
+  <img src="{% static 'core/logo-faculty.webp' %}" alt="شعار كلية علوم الحاسب وتقنية المعلومات" width="52" height="52" style="border-radius:50%">
+  <img src="{% static 'core/logo-university.webp' %}" alt="شعار جامعة شرق بورسعيد الأهلية" width="52" height="52" style="border-radius:50%">
+  <div>كلية علوم الحاسب وتقنية المعلومات<small>جامعة شرق بورسعيد الأهلية</small></div>
+ </div>
+ <nav class="pill" aria-label="التنقل"><button id="nav-main" class="on">المسابقة</button><button id="nav-rank">الترتيب</button></nav>
+ <span class="right"><span class="conn" id="conn"><span class="dot"></span><span id="conn-t">متصل</span></span></span>
+</header>
+<main>
+
+<section id="s-login" class="screen on">
+ <div class="lg">
+  <div>
+   <span class="eyebrow">كلية علوم الحاسب وتقنية المعلومات</span>
+   <h1 id="title">{{ title }}</h1>
+   <p class="sub">أسئلة برمجة مختلفة لكل فريق، ووقت واحد، وترتيب مختاص بعد انتهاء المسابقة.</p>
+   <div class="chips"><span>أسئلة مختلفة لكل فريق</span><span>حفظ تلقائي لإجاباتك</span><span>تسليم واحد فقط</span></div>
+  </div>
+  <div class="card login">
+   <h3>ادخل إلى المسابقة</h3><p class="s">اكتب كود الفريق الذي استلمته من المنظمين.</p>
+   <label for="code">كود الفريق</label>
+   <input id="code" dir="ltr" style="text-align:left;font-size:20px;letter-spacing:.08em" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+   <button class="btn full" id="btn-login" style="margin-top:22px">دخول</button>
+   <div class="msg err hide" id="login-err"></div>
+   <div class="hint"><span class="dot"></span>جلسة واحدة نشطة لكل فريق.</div>
+  </div>
+ </div>
+</section>
+
+<section id="s-wait" class="screen">
+ <h1 style="font-size:clamp(40px,7vw,84px)">غرفة الانتظار</h1>
+ <p class="sub">مرحبا ب <b id="w-team"></b>. ستبدأ المسابقة تلقائيا في الموعد المحدد، لا تغلق الصفحة.</p>
+ <div class="cdbig" id="w-cd">--:--:--</div>
+ <div class="meta" style="grid-template-columns:1fr 1fr 1fr">
+  <div><p class="lab">الأسئلة</p><p id="w-q">10 أسئلة مختلفة لفريقك</p></div>
+  <div><p class="lab">الحفظ</p><p>إجاباتك تحفظ على جهازك مع كل اختيار، وترسل نهائيا عند التسليم.</p></div>
+  <div><p class="lab">تنبيه</p><p>لا تفتح المسابقة من جهازين. التسليم مرة واحدة فقط.</p></div>
+ </div>
+</section>
+
+<section id="s-quiz" class="screen">
+ <div class="qtop"><div class="timer" id="tm">--:--</div><div class="track"><div class="fill" id="fl"></div></div></div>
+ <div class="qwrap">
+  <div class="card q">
+   <div class="row" style="justify-content:space-between"><div class="qn" id="qn"></div><button class="mark" id="mk">علم للمراجعة</button></div>
+   <h2 id="qt"></h2>
+   <pre class="ed hide" id="qc"></pre>
+   <div id="qo"></div>
+   <div class="nav"><button class="btn light" id="pv">السابق</button><button class="btn" id="nx">التالي</button></div>
+  </div>
+  <aside class="card side"><h4>أسئلتك</h4><div class="grid" id="gr"></div><div class="cnt" id="cnt"></div><button class="btn full" id="go-review">مراجع وتسليم</button></aside>
+ </div>
+</section>
+
+<section id="s-review" class="screen">
+ <h1 style="font-size:clamp(40px,7vw,84px)">المراجعة</h1>
+ <p class="sub" id="rv-sum"></p>
+ <div class="card" style="margin-top:28px"><ul class="rev" id="rv"></ul></div>
+ <div class="row" style="margin-top:20px"><button class="btn light" id="rv-back">العودة للأسئلة</button><button class="btn" id="rv-submit">تسليم نهائي</button></div>
+ <div class="msg hide" id="rv-note">بعد التسليم لا يمكن تعديل الإجابات.</div>
+</section>
+
+<section id="s-receipt" class="screen">
+ <div class="ok card">
+  <div class="tick" id="r-tick">…</div>
+  <h2 id="r-h">جاري الإرسال</h2>
+  <p style="color:var(--mute);margin:0" id="r-p"></p>
+  <p style="margin:14px 0 0" class="hide" id="r-rc">رقم الإيصال <b class="mono" id="r-code" style="color:var(--ink)"></b></p>
+  <button class="btn hide" id="r-retry" style="margin-top:18px">إعادة المحاولة الآن</button>
+ </div>
+</section>
+
+<section id="s-closed" class="screen">
+ <div class="ok card"><div class="tick" style="background:#fde4e4;color:#a02727">!</div><h2 id="c-h">انتهى وقت المسابقة</h2><p style="color:var(--mute);margin:0" id="c-p"></p></div>
+</section>
+
+<section id="s-rank" class="screen">
+ <h1 style="font-size:clamp(40px,7vw,84px);margin-bottom:0">الترتيب</h1>
+ <div id="rk-off" class="card hide" style="margin-top:30px"><p style="margin:0">لم يتم نشر النتائج بعد. تابع هذه الصفحة.</p></div>
+ <div id="rk-on" class="hide">
+  <div class="podium" id="podium"></div>
+  <div class="card">
+   <div class="sbar"><input id="sr" placeholder="ابحث باسم الفريق" aria-label="بحث"><small id="rk-up"></small></div>
+   <div class="tw"><table><thead><tr><th>#</th><th>الفريق</th><th>الدرجة</th><th>الوقت</th></tr></thead><tbody id="tb"></tbody></table></div>
+  </div>
+ </div>
+</section>
+
+</main>
+<script src="{% static 'core/app.js' %}"></script>
+</body>
+</html>
