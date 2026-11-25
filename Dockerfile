@@ -27,8 +27,8 @@ USER app
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/leaderboard', timeout=4).status == 200 else 1)"
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"
 
-# Migrate on start, then serve with waitress (works on Windows/Linux, no gunicorn needed)
-CMD ["sh", "-c", "python manage.py migrate --noinput && waitress-serve --listen=0.0.0.0:8000 --threads=8 contest.wsgi:application"]
+# Migrate on start, then serve with waitress (exec ensures graceful SIGTERM shutdown)
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec waitress-serve --listen=0.0.0.0:8000 --threads=${WEB_THREADS:-8} --connection-limit=${WEB_CONN_LIMIT:-200} contest.wsgi:application"]

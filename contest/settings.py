@@ -20,6 +20,8 @@ CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').sp
 NUM_PROXIES = int(os.environ.get('NUM_PROXIES', '0'))
 # أقصى عدد محاولات دخول فاشلة من نفس الـ IP كل 5 دقائق (القاعة قد تشارك IP واحد).
 LOGIN_FAIL_LIMIT = int(os.environ.get('LOGIN_FAIL_LIMIT', '300'))
+DRAFT_RATE_LIMIT = int(os.environ.get('DRAFT_RATE_LIMIT', '60'))
+SUBMIT_RATE_LIMIT = int(os.environ.get('SUBMIT_RATE_LIMIT', '20'))
 
 # فعّل HTTPS=1 فقط لو الموقع يُخدَم فعلًا عبر https (وإلا لن تُرسل الكوكيز ولن يعمل الدخول).
 if os.environ.get('HTTPS', '0') == '1':
@@ -39,6 +41,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'core.middleware.OperationalMiddleware',
 ]
 ROOT_URLCONF = 'contest.urls'
 WSGI_APPLICATION = 'contest.wsgi.application'
@@ -103,3 +106,17 @@ STORAGES = {
     'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'},
 }
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'structured': {'format': '%(asctime)s %(levelname)s %(name)s %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'structured'},
+    },
+    'loggers': {
+        'contest.request': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+    },
+}

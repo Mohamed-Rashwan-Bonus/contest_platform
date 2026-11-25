@@ -1,7 +1,7 @@
 import csv
 from django.core.management.base import BaseCommand
 from core.models import Team
-from core.services import new_code
+from core.services import csv_safe, new_code
 
 
 class Command(BaseCommand):
@@ -24,7 +24,7 @@ class Command(BaseCommand):
                 if not Team.objects.filter(code=c).exists():
                     break
             Team.objects.create(name=n, code=c)
-            rows.append((n, c))
+            rows.append((csv_safe(n), c))
         with open(o['out'], 'w', newline='', encoding='utf-8-sig') as f:
             w = csv.writer(f)
             w.writerow(['team', 'code'])

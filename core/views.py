@@ -7,6 +7,7 @@ from functools import wraps
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import connection
 from django.db.models import Avg
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -41,10 +42,7 @@ def num(b, key, lo, hi=None, default=None, strict=False):
     return max(lo, v if hi is None else min(v, hi))
 
 
-def csv_safe(v):
-    """يمنع CSV/Formula injection عند فتح الملف في Excel."""
-    v = '' if v is None else str(v)
-    return "'" + v if v[:1] in ('=', '+', '-', '@', '\t', '\r') else v
+csv_safe = S.csv_safe
 
 
 def client_ip(request):
@@ -64,6 +62,18 @@ def touch(team, now=None, every=30):
     now = now or timezone.now()
     if not team.last_seen or (now - team.last_seen).total_seconds() >= every:
         Team.objects.filter(pk=team.pk).update(last_seen=now)
+
+
+def throttled(prefix, key_id, limit, window=60):
+    """حدّ طلبات بسيط لكل فريق/مفتاح خلال نافذة زمنية."""
+    if limit <= 0:
+        return False
+    k = f'rl:{prefix}:{key_id}'
+    cur = cache.get(k, 0)
+    if cur >= limit:
+        return True
+    cache.set(k, cur + 1, window)
+    return False
 
 
 def team_required(fn):
@@ -137,6 +147,18 @@ def dashboard(request):
 
 
 # ---------- API الفرق ----------
+@require_GET
+def health_view(request):
+    try:
+        with connection.cursor() as c:
+            c.execute('SELECT 1;')
+            c.fetchone()
+        cfg = Config.get()
+        return JsonResponse({'ok': True, 'db': 'ok', 'status': cfg.status})
+    except Exception:
+        return JsonResponse({'ok': False, 'db': 'error'}, status=503)
+
+
 @require_POST
 def login_view(request):
     ip = client_ip(request)
@@ -193,27 +215,37 @@ def start_view(request):
         'difficulty_label': a.question.get_difficulty_display(),
     } for a in team.assignments.select_related('question')]
     d = Draft.objects.filter(team=team).first()
-    return JsonResponse({**state_payload(team, cfg), 'questions': qs, 'draft': d.answers if d else {}})
+    return JsonResponse({
+        **state_payload(team, cfg),
+        'questions': qs,
+        'draft': d.answers if d else {},
+        'draft_revisions': d.revisions if d else {},
+    })
 
 
 @require_POST
 @team_required
 def draft_view(request):
     team, cfg = request.team, Config.get()
+    if throttled('draft', team.pk, settings.DRAFT_RATE_LIMIT):
+        return JsonResponse({'ok': False, 'error': 'throttled'}, status=429)
     now = timezone.now()
     end = S.team_end(cfg, team, now)
     if Submission.objects.filter(team=team).exists() or not team.assignments.exists() or \
             not end or now > end + timedelta(seconds=cfg.grace_seconds):
         return JsonResponse({'ok': False})
-    Draft.objects.update_or_create(team=team, defaults={'answers': S.clean_answers(team, body(request).get('answers'))})
+    b = body(request)
+    answers, revisions = S.save_draft_atomic(team, b.get('answers'), b.get('revisions'))
     touch(team, now)
-    return JsonResponse({'ok': True})
+    return JsonResponse({'ok': True, 'answers': answers, 'revisions': revisions})
 
 
 @require_POST
 @team_required
 def submit_view(request):
     team, cfg = request.team, Config.get()
+    if throttled('submit', team.pk, settings.SUBMIT_RATE_LIMIT):
+        return JsonResponse({'error': 'throttled'}, status=429)
     old = Submission.objects.filter(team=team).first()
     if old:
         return JsonResponse({'ok': True, 'receipt': old.receipt, 'duplicate': True})
@@ -393,7 +425,7 @@ def _admin_control(request):
             if dt and timezone.is_naive(dt):
                 dt = timezone.make_aware(dt)
             cfg.start_at = dt
-        detail = json.dumps({k: b[k] for k in ('title', 'duration', 'grace', 'start_at') if k in b}, ensure_ascii=False)
+        detail = json.dumps({k: b[k] for k in ('title', 'duration', 'per_team', 'grace', 'start_at') if k in b}, ensure_ascii=False)
     elif act == 'extend':
         if b.get('confirm') is not True:
             return JsonResponse({'error': 'confirm_required'}, status=409)

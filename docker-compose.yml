@@ -2,6 +2,9 @@ services:
   db:
     image: postgres:16-alpine
     container_name: contest_platform_db
+    cpus: ${DB_CPUS:-1.0}
+    mem_limit: ${DB_MEM_LIMIT:-512m}
+    stop_grace_period: 15s
     environment:
       POSTGRES_DB: contest
       POSTGRES_USER: contest
@@ -19,6 +22,9 @@ services:
     build: .
     image: contest_platform:latest
     container_name: contest_platform
+    cpus: ${WEB_CPUS:-2.0}
+    mem_limit: ${WEB_MEM_LIMIT:-1024m}
+    stop_grace_period: 15s
     depends_on:
       db:
         condition: service_healthy
@@ -32,6 +38,10 @@ services:
       CSRF_TRUSTED_ORIGINS: "${CSRF_TRUSTED_ORIGINS:-}"
       NUM_PROXIES: "${NUM_PROXIES:-0}"
       HTTPS: "${HTTPS:-0}"
+      WEB_THREADS: "${WEB_THREADS:-8}"
+      WEB_CONN_LIMIT: "${WEB_CONN_LIMIT:-200}"
+      DRAFT_RATE_LIMIT: "${DRAFT_RATE_LIMIT:-60}"
+      SUBMIT_RATE_LIMIT: "${SUBMIT_RATE_LIMIT:-20}"
     restart: unless-stopped
 
 volumes:

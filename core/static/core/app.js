@@ -36,6 +36,7 @@ function setConn(ok) {
   $('#conn-t').textContent = ok ? 'متصل' : 'غير متصل، إجاباتك محفوظة على جهازك';
 }
 window.addEventListener('offline', () => setConn(false));
+window.addEventListener('online', () => { setConn(true); if (dirty && !submitted) scheduleDraftSync(250); });
 async function api(path, data) {
   const opt = data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cookie('csrftoken') }, body: JSON.stringify(data) };
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
@@ -49,7 +50,7 @@ async function api(path, data) {
 }
 
 // ---------- حالة ----------
-let S = {}, offset = 0, Q = [], A = {}, M = {}, cur = 0, key = '', dirty = false, submitted = null, timerOn = false, stateSyncOn = false, autoDone = false, pendingAuto = false, pausedRemaining = null;
+let S = {}, offset = 0, Q = [], A = {}, R = {}, ackR = {}, M = {}, cur = 0, key = '', dirty = false, submitted = null, timerOn = false, stateSyncOn = false, autoDone = false, pendingAuto = false, pausedRemaining = null, syncTimer = null, syncingDraft = false;
 const now = () => Date.now() + offset;
 function screen(id) {
   document.querySelectorAll('.screen').forEach(e => e.classList.toggle('on', e.id === 's-' + id));
@@ -68,7 +69,45 @@ function applyState(st) {
   if (submit) submit.disabled = st.phase === 'paused';
   if (st.title) { document.title = st.title; $('#title').textContent = st.title; }
 }
-async function persist() { await store.set(key, { A, M, cur }); dirty = true; }
+async function persist(changedQid) {
+  if (changedQid != null) {
+    R[changedQid] = (R[changedQid] || 0) + 1;
+    dirty = true;
+  }
+  if (key) await store.set(key, { A, R, ackR, M, cur });
+  if (changedQid != null && !submitted) scheduleDraftSync(1200);
+}
+function scheduleDraftSync(delay) {
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { syncTimer = null; syncDraftNow(); }, delay);
+}
+async function syncDraftNow() {
+  if (syncingDraft || submitted || !dirty || !Q.length) return;
+  syncingDraft = true;
+  try {
+    const snapA = { ...A }, snapR = { ...R };
+    const r = await api('/api/draft', { answers: snapA, revisions: snapR });
+    if (r.ok) {
+      const srvRevs = r.revisions || snapR;
+      const srvAns = r.answers || snapA;
+      Object.keys(srvRevs).forEach(qid => {
+        const sr = Number(srvRevs[qid]) || 0;
+        if (sr > (ackR[qid] || 0)) ackR[qid] = sr;
+        if (sr > (R[qid] || 0) && srvAns[qid] != null) {
+          A[qid] = srvAns[qid];
+          R[qid] = sr;
+        }
+      });
+      dirty = Q.some(q => (R[q.id] || 0) > (ackR[q.id] || 0));
+      if (key) await store.set(key, { A, R, ackR, M, cur });
+      if (dirty && !submitted) scheduleDraftSync(1500);
+    } else if (r.error === 'network' || r.error === 'throttled' || r.status === 0) {
+      scheduleDraftSync(5000);
+    }
+  } finally {
+    syncingDraft = false;
+  }
+}
 
 // ---------- تسجيل الدخول ----------
 $('#btn-login').onclick = login;
@@ -133,8 +172,26 @@ async function enterQuiz() {
   if (r.submitted) return showReceipt(r.submitted.receipt);
   Q = r.questions; key = 'team:' + S.team;
   const local = (await store.get(key)) || {};
-  A = { ...(r.draft || {}), ...(local.A || {}) }; M = local.M || {}; cur = Math.min(local.cur || 0, Q.length - 1);
+  const srvA = r.draft || {}, srvR = r.draft_revisions || {};
+  const locA = local.A || {}, locR = local.R || {}, locAck = local.ackR || {};
+  A = {}; R = {}; ackR = {}; dirty = false;
+  Q.forEach(q => {
+    const id = String(q.id);
+    const sAns = srvA[id];
+    const sRev = Number(srvR[id]) || (sAns != null ? 1 : 0);
+    const lAns = locA[id];
+    const lRev = Number(locR[id]) || (lAns != null ? 1 : 0);
+    if (lAns != null && lRev > sRev) {
+      A[id] = lAns; R[id] = lRev; ackR[id] = Math.max(Number(locAck[id]) || 0, sRev);
+      dirty = true;
+    } else if (sAns != null) {
+      A[id] = sAns; R[id] = sRev; ackR[id] = sRev;
+    }
+  });
+  M = local.M || {}; cur = Math.min(local.cur || 0, Q.length - 1);
+  await store.set(key, { A, R, ackR, M, cur });
   drawQ(); screen('quiz');
+  if (dirty) scheduleDraftSync(400);
   if (!timerOn) { timerOn = true; tick(); backupLoop(); }
   if (!stateSyncOn) { stateSyncOn = true; quizStateLoop(); }
 }
@@ -149,7 +206,7 @@ function drawQ() {
     const b = document.createElement('button'); b.className = 'opt' + (A[q.id] === k ? ' sel' : '');
     const l = document.createElement('b'); l.textContent = 'ABCD'[k];
     const s = document.createElement('span'); s.dir = 'auto'; s.textContent = t;
-    b.append(l, s); b.onclick = () => { A[q.id] = k; persist(); drawQ(); }; o.append(b);
+    b.append(l, s); b.onclick = () => { A[q.id] = k; persist(q.id); drawQ(); }; o.append(b);
   });
   $('#mk').classList.toggle('on', !!M[q.id]); $('#mk').textContent = M[q.id] ? 'معلّم للمراجعة ✓' : 'علّم للمراجعة';
   const g = $('#gr'); g.innerHTML = '';
@@ -196,8 +253,8 @@ async function quizStateLoop() {
 
 async function backupLoop() {
   while (!submitted) {
-    await sleep(45000 + Math.random() * 15000);
-    if (dirty && !submitted) { const r = await api('/api/draft', { answers: A }); if (r.ok) dirty = false; }
+    await sleep(30000 + Math.random() * 10000);
+    if (dirty && !submitted) await syncDraftNow();
   }
 }
 

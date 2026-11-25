@@ -7,13 +7,19 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.utils import timezone
 
-from .models import ActivityLog, Assignment, Config, Question, Submission, Team
+from .models import ActivityLog, Assignment, Config, Draft, Question, Submission, Team
 
 CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 
 
 def ms(dt):
     return int(dt.timestamp() * 1000) if dt else None
+
+
+def csv_safe(v):
+    """يمنع CSV/Formula injection عند فتح الملف في Excel."""
+    v = '' if v is None else str(v)
+    return "'" + v if v[:1] in ('=', '+', '-', '@', '\t', '\r') else v
 
 
 def new_code():
@@ -102,6 +108,63 @@ def clean_answers(team, answers):
             if qid in ids and 0 <= v <= 3:
                 out[str(qid)] = v
     return out
+
+
+def clean_revisions(team, revisions):
+    ids = set(team.assignments.values_list('question_id', flat=True))
+    out = {}
+    if isinstance(revisions, dict):
+        for k, v in revisions.items():
+            if isinstance(v, bool):
+                continue
+            try:
+                qid, rev = int(k), int(v)
+            except (TypeError, ValueError):
+                continue
+            if qid in ids and rev >= 1:
+                out[str(qid)] = rev
+    return out
+
+
+def save_draft_atomic(team, answers, revisions=None):
+    """يحفظ المسودة ذريًا مع دمج رقم المراجعة لكل سؤال لمنع الكتابة القديمة فوق الأحدث."""
+    cleaned_ans = clean_answers(team, answers)
+    has_revs = isinstance(revisions, dict)
+    cleaned_revs = clean_revisions(team, revisions) if has_revs else {}
+    with transaction.atomic():
+        locked = Team.objects.select_for_update().filter(pk=team.pk).first()
+        if not locked:
+            return {}, {}
+        draft, created = Draft.objects.select_for_update().get_or_create(team=team)
+        cur_ans = dict(draft.answers or {})
+        cur_revs = {}
+        for k, v in (draft.revisions or {}).items():
+            try:
+                cur_revs[str(k)] = int(v)
+            except (TypeError, ValueError):
+                continue
+        changed = False
+        for qid, choice in cleaned_ans.items():
+            old_rev = cur_revs.get(qid, 0)
+            if has_revs and qid in cleaned_revs:
+                inc_rev = cleaned_revs[qid]
+                if inc_rev < old_rev:
+                    continue
+                if cur_ans.get(qid) != choice or cur_revs.get(qid) != inc_rev:
+                    cur_ans[qid] = choice
+                    cur_revs[qid] = inc_rev
+                    changed = True
+            else:
+                new_rev = old_rev + 1
+                if cur_ans.get(qid) != choice or cur_revs.get(qid) != new_rev:
+                    cur_ans[qid] = choice
+                    cur_revs[qid] = new_rev
+                    changed = True
+        if changed or created:
+            draft.answers = cur_ans
+            draft.revisions = cur_revs
+            draft.save(update_fields=['answers', 'revisions', 'updated_at'])
+        return cur_ans, cur_revs
 
 
 def grade(team, answers):

@@ -12,7 +12,7 @@ A Django web application for running timed, team-based programming competitions.
 - [Run with Docker Compose](#run-with-docker-compose)
 - [Administration workflow](#administration-workflow)
 - [HTTP routes](#http-routes)
-- [Data model and request flow](#data-model-and-request-flow)
+- [Data flow and reliability](#data-flow-and-reliability)
 - [Security, caching, and operations](#security-caching-and-operations)
 - [Tests and event-readiness checks](#tests-and-event-readiness-checks)
 
@@ -33,7 +33,7 @@ A Django web application for running timed, team-based programming competitions.
 .
 ├── contest/                         # Django project configuration
 │   ├── settings.py                  # Environment, database, security, static files
-│   ├── urls.py                      # Root URL routing
+│   ├── urls.py                      # Root, contest API, dashboard, and admin URL routing
 │   └── wsgi.py                      # WSGI entry point
 ├── core/                            # Contest application
 │   ├── admin.py                     # Django Admin registrations and read-only log
@@ -41,7 +41,6 @@ A Django web application for running timed, team-based programming competitions.
 │   ├── models.py                    # Config, Question, Team, Assignment, Draft, Submission, ActivityLog
 │   ├── services.py                  # Assignment, validation, scoring, submissions, leaderboard, CSV import
 │   ├── views.py                     # Contestant APIs, admin APIs, exports, HTML views
-│   ├── urls.py                      # Contest and dashboard routes
 │   ├── tests.py                     # Django application tests
 │   ├── management/commands/         # CLI import and team-generation commands
 │   ├── migrations/                  # Database schema and organizer/grace migrations
@@ -52,11 +51,15 @@ A Django web application for running timed, team-based programming competitions.
 │   ├── architecture.md              # Architecture, data model, request flow
 │   └── operations.md                # Deployment, backups, and readiness
 ├── scripts/
-│   ├── backup-postgres.sh           # PostgreSQL custom-format backup
+│   ├── backup-postgres.sh           # PostgreSQL custom-format backup (Linux/macOS)
+│   ├── lan_ctl.py                   # Host CPU/RAM caps, .env bootstrap, health & admin check
+│   ├── load_test_lan.py             # Staged concurrent LAN load test script
 │   └── restore-postgres-test.sh     # Restore to a separate test database
 ├── Dockerfile                       # Production image (Django, Waitress, WhiteNoise)
-├── docker-compose.yml               # PostgreSQL 16 and web application
+├── docker-compose.yml               # PostgreSQL 16 and web application with resource caps
 ├── requirements.txt                 # Python dependencies
+├── start.bat                        # One-command Windows Docker LAN launcher & admin bootstrap
+├── backup.bat                       # One-command Windows PostgreSQL backup
 ├── run.bat / run.sh                 # Development setup and launch
 ├── serve.bat / serve.sh             # Waitress launch for local/LAN use
 ├── sample_questions.csv             # Example question bank
@@ -113,6 +116,14 @@ Use a WPA2/WPA3 password and a dedicated event network. Keep the host awake and 
 
 ## Run with Docker Compose
 
+### One-command Windows LAN launch (`start.bat`)
+
+On Windows with Docker Desktop running, run `start.bat`. It checks Docker Desktop, detects host CPU cores and available RAM, caps container resources at **85% CPU** and **80% of available/total RAM** (split across `web` and `db`), auto-generates `.env` secrets and detected LAN IPv4 `ALLOWED_HOSTS`, starts PostgreSQL 16 and Waitress, waits for `/api/health`, prompts interactively to create the first admin superuser if none exists, prints the student LAN URL and scoped Windows Firewall command, and opens `http://localhost:8000/dashboard/`.
+
+Run `backup.bat` before and after the event to create a custom-format PostgreSQL dump in `backups/`.
+
+### Manual Docker Compose
+
 1. Copy `.env.example` to `.env`.
 2. Set a long random `SECRET_KEY`, a strong URL-safe `DB_PASSWORD`, exact `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS` if using HTTPS.
 3. Start the stack: `docker compose up --build -d`.
@@ -147,6 +158,7 @@ The dashboard provides a downloadable template at `/dashboard/questions_template
 | Route | Purpose |
 | --- | --- |
 | `/` | Contestant application |
+| `GET /api/health` | Database and service health check |
 | `POST /api/login` | Team-code login |
 | `GET /api/state` | Contest/team state and assigned questions |
 | `POST /api/start` | Start the team's contest session |
@@ -158,6 +170,7 @@ The dashboard provides a downloadable template at `/dashboard/questions_template
 | `POST /api/admin/control` | Authorized operations and configuration actions |
 | `/dashboard/teams.csv` | Team codes export |
 | `/dashboard/assignments.csv` | Team-question assignment export |
+| `/dashboard/questions_template.csv` | Question CSV import template |
 | `/dashboard/export.csv`, `/dashboard/export.xlsx` | Results exports |
 | `/admin/` | Django Admin |
 
@@ -173,12 +186,12 @@ If a student loses connectivity, the current browser UI retains its local answer
 - Django CSRF protection and server-side authorization guard state-changing requests. Correct answers stay server-side.
 - Login failure attempts are rate-limited per client IP using `LOGIN_FAIL_LIMIT`; proxy headers are trusted only when configured through `NUM_PROXIES`.
 - Activity logs record sensitive administrative actions. CSV exports escape spreadsheet formula prefixes.
-- WhiteNoise serves static assets. The leaderboard is cached for 180 seconds using Django's configured local-memory cache. This is a single-app cache, not a shared multi-worker/distributed cache.
+- WhiteNoise serves static assets. The leaderboard is cached for 180 seconds using Django's configured file-based cache (`.cache/`). This is a single-app cache, not a shared multi-worker/distributed cache.
 - SQLite is enabled in WAL mode for development and explicit isolated LAN use. PostgreSQL is the production database.
-- Back up PostgreSQL with `scripts/backup-postgres.sh`. Test restoration only to a separate database using `scripts/restore-postgres-test.sh`; never point a restore test at production.
-- The current repository has separate `run` and `serve` launch scripts; neither currently performs resource-percentage-based worker sizing or Docker admin bootstrap.
+- Back up PostgreSQL with `backup.bat` (Windows Docker) or `scripts/backup-postgres.sh`. Test restoration only to a separate database using `scripts/restore-postgres-test.sh`; never point a restore test at production.
+- `start.bat` + `scripts/lan_ctl.py` size `web` and `db` CPU/RAM caps (<= 85% CPU, <= 80% available/total RAM) and handle first-run Docker admin bootstrap. `scripts/load_test_lan.py` supports staged concurrent LAN load testing up to 100+ simulated clients.
 
-Environment settings include `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DATABASE_URL`, `DB_PASSWORD`, `ALLOW_SQLITE_PRODUCTION`, `HTTPS`, `NUM_PROXIES`, `LOGIN_FAIL_LIMIT`, and `PORT`.
+Environment settings include `DEBUG`, `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `DATABASE_URL`, `DB_PASSWORD`, `ALLOW_SQLITE_PRODUCTION`, `HTTPS`, `NUM_PROXIES`, `LOGIN_FAIL_LIMIT`, `DRAFT_RATE_LIMIT`, `SUBMIT_RATE_LIMIT`, `WEB_CPUS`, `WEB_MEM_LIMIT`, `DB_CPUS`, `DB_MEM_LIMIT`, `WEB_THREADS`, `WEB_CONN_LIMIT`, and `PORT`.
 
 ## Tests and event-readiness checks
 

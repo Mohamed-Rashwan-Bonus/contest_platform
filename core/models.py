@@ -87,6 +87,7 @@ class Assignment(models.Model):
 class Draft(models.Model):
     team = models.OneToOneField(Team, on_delete=models.CASCADE)
     answers = models.JSONField(default=dict)
+    revisions = models.JSONField(default=dict)
     updated_at = models.DateTimeField(auto_now=True)
 
 
