@@ -1,5 +1,6 @@
 (() => {
 const $ = s => document.querySelector(s);
+const canManage = document.body.dataset.canManage === 'true';
 const cookie = n => (document.cookie.match('(?:^|; )' + n + '=([^;]*)') || [])[1] || '';
 const pad = n => String(n).padStart(2, '0');
 const fmt = s => pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60);
@@ -62,8 +63,10 @@ function drawControl() {
     const sched = c.status === 'active' && c.start_at;
     left.append(el('p', 'lab', sched ? 'مجدولة' : 'جاهز للبدء؟'), el('h2', '', sched ? 'تبدأ ' + new Date(c.start_at).toLocaleString('ar-EG') : ready ? 'كل شيء جاهز' : 'أكمل الخطوات بالأسفل أولًا'));
     const go = btn('ابدأ المسابقة الآن', async () => {
-      const saved = await call({ action: 'settings', duration: +$('#s-dur').value, per_team: +$('#s-per').value, confirm: true });
-      if (!saved.ok) return;
+      if (canManage) {
+        const saved = await call({ action: 'settings', duration: +$('#s-dur').value, per_team: +$('#s-per').value, confirm: true });
+        if (!saved.ok) return;
+      }
       await call({ action: 'start_now', confirm: true });
     }, 'go', 'بدء المسابقة الآن لمدة ' + $('#s-dur').value + ' دقيقة؟');
     go.disabled = !ready; right.append(go);
