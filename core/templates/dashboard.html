@@ -22,7 +22,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;color:var(--navy)
 @media(max-width:860px){.steps{grid-template-columns:1fr}}
 </style>
 </head>
-<body>
+<body data-can-manage="{{ can_manage|yesno:'true,false' }}">
 <header class="hd"><div class="logo"><img src="{% static 'core/logo-faculty.webp' %}" alt="" width="46" height="46" style="border-radius:50%"><div>لوحة تحكم المسابقة<small>{{ user.get_username }}</small></div></div>
 <nav class="pill"><button class="on">لوحة التحكم</button><button onclick="location.href='/'">صفحة المتسابقين</button><button onclick="location.href='/admin/'">إدارة متقدمة</button></nav><span class="right"><span class="conn" id="phase">...</span></span></header>
 <main>
