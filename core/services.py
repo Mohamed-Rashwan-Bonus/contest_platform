@@ -62,7 +62,7 @@ def assign_questions(team, cfg):
         usage = {r['question_id']: r['c'] for r in
                  Assignment.objects.values('question_id').annotate(c=Count('id'))}
         qs = list(Question.objects.filter(is_active=True))
-        n = min(cfg.questions_per_team, len(qs))
+        n = min(cfg.questions_per_team, len(qs))  # لو الأسئلة أقل من المطلوب نستخدم المتاح
         if n == 0:
             raise ValueError('not enough questions')
         rnd = random.SystemRandom()
