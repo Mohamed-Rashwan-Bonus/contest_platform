@@ -1,0 +1,7 @@
+text,code,a,b,c,d,correct,category,difficulty
+ما ناتج الكود التالي؟,"x = [1, 2, 3]
+y = x
+y.append(4)
+print(len(x))",3,4,خطأ,لا شيء,B,Python,1
+ما التعقيد الزمني للبحث الثنائي؟,,O(n),O(log n),O(n log n),O(1),B,Algorithms,2
+أي هيكل بيانات يعمل بمبدأ LIFO؟,,Queue,Stack,Heap,Graph,B,Data Structures,1
